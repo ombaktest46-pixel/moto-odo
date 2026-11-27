@@ -1,0 +1,771 @@
+{
+  "version": "2.1",
+  "uniqueIcons": 53,
+  "files": [
+    {
+      "path": "AUDIT.md",
+      "bytes": 1151,
+      "sha256": "fbb205d20338ff27cfd09ad95623742ccf5e27d6d15f5cba06309fee028eebf4"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 800,
+      "sha256": "ebc4f6478e304bf4a0b98ec452a2c0886dbbd2ecc96edc0509cda17b4687042d"
+    },
+    {
+      "path": "README.md",
+      "bytes": 929,
+      "sha256": "8737ad548394d7fcba8b4aa1141bca72a95f7bd9fa091c0455797cb472585896"
+    },
+    {
+      "path": "android/res/drawable/odo_fuel_calculator.xml",
+      "bytes": 410,
+      "sha256": "59db2371315481533f25545383c41539b6b12a4d617497e85f4e58163f10dbf1"
+    },
+    {
+      "path": "android/res/drawable/odo_fuel_drop.xml",
+      "bytes": 401,
+      "sha256": "bd697f4bee37fee1521f3b2f60f3ba5643c5cd07d78835304bfee741bf9fc691"
+    },
+    {
+      "path": "android/res/drawable/odo_fuel_pump.xml",
+      "bytes": 458,
+      "sha256": "70f727ce2a4b6b3f00bf94ab97b4032b17561105502333e09df77f30bcd43022"
+    },
+    {
+      "path": "android/res/drawable/odo_fuel_receipt.xml",
+      "bytes": 423,
+      "sha256": "117ef6e22c989e0cd5f2f0ec8bb427c9c79954c378a1af533ceca485e18f0d9e"
+    },
+    {
+      "path": "android/res/drawable/odo_fuel_wallet.xml",
+      "bytes": 400,
+      "sha256": "12c7c974fef274e200cabedc5bf554431826dd340bdc57419569fe8c0e2268e7"
+    },
+    {
+      "path": "android/res/drawable/odo_general_add.xml",
+      "bytes": 365,
+      "sha256": "73e30a40e1b6ae3d1b0e6910295f0a576e39c340c01e67316b64d3c657420f6c"
+    },
+    {
+      "path": "android/res/drawable/odo_general_backup.xml",
+      "bytes": 426,
+      "sha256": "1e48c1c472f4065c6a5e2fdef0764572ba10df635f91896314da3ef134f204fb"
+    },
+    {
+      "path": "android/res/drawable/odo_general_check.xml",
+      "bytes": 363,
+      "sha256": "212c723fe2d033ca5601a6ae743e099fa8ea86af09f188cf7784de85168d042c"
+    },
+    {
+      "path": "android/res/drawable/odo_general_chevron.xml",
+      "bytes": 363,
+      "sha256": "5a7cd3614ec1de2167239c324ad2db75abe98445027e4b58c5ca0cd40112beba"
+    },
+    {
+      "path": "android/res/drawable/odo_general_close.xml",
+      "bytes": 369,
+      "sha256": "4f5f0d36847c2389b7eda5e7863007b928971065b5e3c653b4ff4af35f5a373f"
+    },
+    {
+      "path": "android/res/drawable/odo_general_delete.xml",
+      "bytes": 405,
+      "sha256": "a8851940f7dc1a10b2029ccf16b1a4e1d239987a47ea5344c7d6a8afb6a8cba5"
+    },
+    {
+      "path": "android/res/drawable/odo_general_download.xml",
+      "bytes": 389,
+      "sha256": "3e9006a601bae71aeb4634da431db8a73299bca7b00cfa733c2b5c3ac931efa6"
+    },
+    {
+      "path": "android/res/drawable/odo_general_edit.xml",
+      "bytes": 383,
+      "sha256": "c5a31ace262b91c9f4eea6056b0c3bf3c0fc6eb6e50db9f8a24931c489679bc1"
+    },
+    {
+      "path": "android/res/drawable/odo_general_info.xml",
+      "bytes": 405,
+      "sha256": "049f65807996fe5d8c6c9e97425b7e10b69d43b5ee4f1dc57b997ede1a73c086"
+    },
+    {
+      "path": "android/res/drawable/odo_general_moon.xml",
+      "bytes": 384,
+      "sha256": "dd27fe3adf17b257031a5bd9cb20fd37b3d22103bb0c8e4e5f1566da2ef6c757"
+    },
+    {
+      "path": "android/res/drawable/odo_general_notification.xml",
+      "bytes": 392,
+      "sha256": "7d9467f98f9e2eca80d6545174e318b6a3e3bb37bc2dbbca4802f1e048c74186"
+    },
+    {
+      "path": "android/res/drawable/odo_general_search.xml",
+      "bytes": 395,
+      "sha256": "3d22ea5f817533f887f25fa86e849eff5a21e65589cace36fb9813e939a2f639"
+    },
+    {
+      "path": "android/res/drawable/odo_general_share.xml",
+      "bytes": 481,
+      "sha256": "f2c956b75d559db49a5398a96a721990594cc60a0bb660078bbbfcdc4894ecc3"
+    },
+    {
+      "path": "android/res/drawable/odo_general_upload.xml",
+      "bytes": 386,
+      "sha256": "0826ae0d7d8158984e8cf2610fd1b67ea3c4e632bb252950dd5b7bb0c499e55f"
+    },
+    {
+      "path": "android/res/drawable/odo_launcher_foreground.xml",
+      "bytes": 497,
+      "sha256": "42d017ce6105cf47efca64bd3acff85afe6d128baef9f62458df0f305d7952f4"
+    },
+    {
+      "path": "android/res/drawable/odo_maintenance_battery.xml",
+      "bytes": 404,
+      "sha256": "1dd34250c30db1ffe3966fbc4fa0086ac315f8a1378b21bd3e85d45402332ccf"
+    },
+    {
+      "path": "android/res/drawable/odo_maintenance_brake.xml",
+      "bytes": 459,
+      "sha256": "b76a34c11c4b1624d31e818dfb6de8932157377cb0dcfb51d10704d748f12c02"
+    },
+    {
+      "path": "android/res/drawable/odo_maintenance_chain.xml",
+      "bytes": 423,
+      "sha256": "dc6a16260b978a623b4d688d240991173fd22256869a2e28967509a4007f95c9"
+    },
+    {
+      "path": "android/res/drawable/odo_maintenance_coolant.xml",
+      "bytes": 403,
+      "sha256": "4fdbed6fe56a0c4f612cd42aa876379c755d1e3bae70a5579651e09d229f9c6f"
+    },
+    {
+      "path": "android/res/drawable/odo_maintenance_engine.xml",
+      "bytes": 405,
+      "sha256": "1f811517c01cdacb8029e745b679a0ea2080b6f05fd0bc37a41b1a900c74e554"
+    },
+    {
+      "path": "android/res/drawable/odo_maintenance_oil.xml",
+      "bytes": 418,
+      "sha256": "260f9ceba73aa9dc1f5405156fd7554b6b67d5570db347652a96c9056092f39d"
+    },
+    {
+      "path": "android/res/drawable/odo_maintenance_service.xml",
+      "bytes": 421,
+      "sha256": "1c17e2f2db3656987550e18125490d3b1eba477526a4917072b6611592b5bd16"
+    },
+    {
+      "path": "android/res/drawable/odo_maintenance_wheel.xml",
+      "bytes": 426,
+      "sha256": "335ee585211bad9c600a4214bc1d76870e8185d712d1b56c9e13c902fc9ff907"
+    },
+    {
+      "path": "android/res/drawable/odo_map_compass.xml",
+      "bytes": 409,
+      "sha256": "d49898015463f2881445aa1f0864bbf378aa55dc2efe9dd6f8f316dada2ed364"
+    },
+    {
+      "path": "android/res/drawable/odo_map_flag.xml",
+      "bytes": 393,
+      "sha256": "1735595cbed9f629d69325e9cee5f2dfb0906673fbddd30cd61f06f4d7d736bf"
+    },
+    {
+      "path": "android/res/drawable/odo_map_layers.xml",
+      "bytes": 405,
+      "sha256": "de2eb3761e1c994edba269c03335092a1f530461316c91e0480da8dbdc8f0923"
+    },
+    {
+      "path": "android/res/drawable/odo_map_map.xml",
+      "bytes": 403,
+      "sha256": "6c113f7c44a9e6def068d621f91a8fced898a29d6f4e21c3da8808dd42b1e34d"
+    },
+    {
+      "path": "android/res/drawable/odo_map_zoom_in.xml",
+      "bytes": 365,
+      "sha256": "42145f89659137136766c688ecd1eb046857a89b7f7416294b492ff76eab7f0f"
+    },
+    {
+      "path": "android/res/drawable/odo_map_zoom_out.xml",
+      "bytes": 356,
+      "sha256": "656edebd2a0516a871702afa45d8cbec454d9b1bf6bf5e20d8c5a934d0e4fffd"
+    },
+    {
+      "path": "android/res/drawable/odo_navigation_back.xml",
+      "bytes": 364,
+      "sha256": "4ada0718114f1213b801a855d38dee564859f54ebdaec93b79c8212533d952b3"
+    },
+    {
+      "path": "android/res/drawable/odo_navigation_grid.xml",
+      "bytes": 405,
+      "sha256": "6afab345928a95b95e33de7340b69248a040134b88b65ecd2fa91317527c2949"
+    },
+    {
+      "path": "android/res/drawable/odo_navigation_history.xml",
+      "bytes": 394,
+      "sha256": "9d95ff440a733b392ea5b45ed874dfa92b93a0d30ad75a13453b09095af20943"
+    },
+    {
+      "path": "android/res/drawable/odo_navigation_home.xml",
+      "bytes": 389,
+      "sha256": "0d161b222cf3f94ad592a973146bc3b3d171de234212c2090090690920d3186d"
+    },
+    {
+      "path": "android/res/drawable/odo_navigation_settings.xml",
+      "bytes": 453,
+      "sha256": "8881e84518fd69bd9482721c7bbc9b74e73acea008608fc12373f4506bb24de4"
+    },
+    {
+      "path": "android/res/drawable/odo_navigation_statistics.xml",
+      "bytes": 374,
+      "sha256": "003e5b13eb2f4fb7419b6d8db8068e87dc247b8592a0b87fea3c34a33e0f5158"
+    },
+    {
+      "path": "android/res/drawable/odo_statistics_calendar.xml",
+      "bytes": 403,
+      "sha256": "d26f61e804d2670740bcbb6a6ed8e5e0dd119799e2a21d056369b2bd11a08a8d"
+    },
+    {
+      "path": "android/res/drawable/odo_statistics_clock.xml",
+      "bytes": 400,
+      "sha256": "43a6c0d15eca3345d7994807e6bac853cb897b373fe6a5476557032083726b53"
+    },
+    {
+      "path": "android/res/drawable/odo_statistics_distance.xml",
+      "bytes": 396,
+      "sha256": "ec99c4b3e76709cacdef282333386788e86a96e02336176de1e69c7c9b25a346"
+    },
+    {
+      "path": "android/res/drawable/odo_statistics_pie.xml",
+      "bytes": 400,
+      "sha256": "75ca840a73c5ffb29a541863e7c46ba6fdb2d300665d14ff683046570b9e0545"
+    },
+    {
+      "path": "android/res/drawable/odo_statistics_speed.xml",
+      "bytes": 409,
+      "sha256": "a265c5a75ba921d3080ee4d872fbd2195dec233b2f305c10b6dea2278656a75b"
+    },
+    {
+      "path": "android/res/drawable/odo_statistics_trend.xml",
+      "bytes": 381,
+      "sha256": "95c0f12d1a988d0254203454d09afa03232ebb221560b6102d27489a32dba336"
+    },
+    {
+      "path": "android/res/drawable/odo_tracking_gps.xml",
+      "bytes": 460,
+      "sha256": "33c39052bc0b10e5b6d2ac9703c0c130b42ff51ad34b74b1ab33b9a533d716a8"
+    },
+    {
+      "path": "android/res/drawable/odo_tracking_gps_off.xml",
+      "bytes": 436,
+      "sha256": "a8c53a6ec03e8a91aae572e5de4df46a5419c02ba1947e20f17a42a00c5440db"
+    },
+    {
+      "path": "android/res/drawable/odo_tracking_navigate.xml",
+      "bytes": 371,
+      "sha256": "0c98986963e69a84439b9ef8926969e62c79c5f6c0a9c1d1f6ac5de98c86e438"
+    },
+    {
+      "path": "android/res/drawable/odo_tracking_pause.xml",
+      "bytes": 364,
+      "sha256": "adb4d60950699a2a66db51eadcfb708b240376b5674e571f1882a6a176cd7313"
+    },
+    {
+      "path": "android/res/drawable/odo_tracking_pin.xml",
+      "bytes": 432,
+      "sha256": "68651a22084f7157932ac8b0f6ee4565400d39e2f7be94c5205d7ab543161662"
+    },
+    {
+      "path": "android/res/drawable/odo_tracking_play.xml",
+      "bytes": 364,
+      "sha256": "e3e8ecfa3e8423a2762011bee0fd570c66ba526de9f6e826aaaaebfe1760386f"
+    },
+    {
+      "path": "android/res/drawable/odo_tracking_route.xml",
+      "bytes": 442,
+      "sha256": "a79655bb0b550663d52cf561f901898408e15a4e125622d71577a3659c9c29ff"
+    },
+    {
+      "path": "android/res/drawable/odo_tracking_stop.xml",
+      "bytes": 361,
+      "sha256": "03b29e0124cb57c6ba1f319c0fe6507097d38b3bda58c0ac94d7be1585dac161"
+    },
+    {
+      "path": "android/res/drawable-nodpi/odo_dashboard.webp",
+      "bytes": 134086,
+      "sha256": "e81ba8aa8da86c8efc0e970419bf44ddbdaabe9f8c8b48e03f9f6e17b4f88ab4"
+    },
+    {
+      "path": "android/res/drawable-nodpi/odo_history.webp",
+      "bytes": 157050,
+      "sha256": "0c470a80db8e031110f93b18c25e0be868f5c7b7b3ef3631fc1e112ca4ec8557"
+    },
+    {
+      "path": "android/res/drawable-nodpi/odo_settings.webp",
+      "bytes": 95306,
+      "sha256": "d202d0d4e4ac14675cc6422b84dfd03f2624b99a0b7bed28c9de23a531690733"
+    },
+    {
+      "path": "android/res/drawable-nodpi/odo_splash.webp",
+      "bytes": 116986,
+      "sha256": "72d52bac696184a9e28aa20167b6d4c0df4a9e16ed9188631f5d618f3fc66f9d"
+    },
+    {
+      "path": "android/res/drawable-nodpi/odo_statistics.webp",
+      "bytes": 100686,
+      "sha256": "f62ee9d53897e39d8daeefcadfea7e9d8b3c412805643a32804018012c666d49"
+    },
+    {
+      "path": "android/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 207,
+      "sha256": "55fea32a81887773814e34fd67c4dc7d253b2cb46fe91cea5a8763eace86be4a"
+    },
+    {
+      "path": "android/res/values/odo_colors.xml",
+      "bytes": 551,
+      "sha256": "d6a8260cec401b95d253a1f52d75de8999ad195f0f515006894a872300f379d9"
+    },
+    {
+      "path": "animations/README.md",
+      "bytes": 380,
+      "sha256": "7fc4415a3eb508688d2df774af23c30f7b5834f9dc1c4b2b3dc7cf80098b1d5b"
+    },
+    {
+      "path": "animations/splash/SplashReveal.kt",
+      "bytes": 727,
+      "sha256": "dcd2e1fcaf3b68438626a97a4aa1d5e1a87528d95c78704372ae5b1c353d6796"
+    },
+    {
+      "path": "animations/tracking/TrackingIndicator.kt",
+      "bytes": 755,
+      "sha256": "3a656276e4420a6a8d7c2bfead5647914bb6401615de7db8744ea18169923979"
+    },
+    {
+      "path": "animations/transitions/PageTransition.kt",
+      "bytes": 458,
+      "sha256": "73cfabdae9727cb919aa0af81f5404c93a20ef6399bf9bfd8a88bd6dfe6420ee"
+    },
+    {
+      "path": "branding/README.md",
+      "bytes": 283,
+      "sha256": "96660f92abb6c540d946130925587435d8e06f8652952e9e2ce6482869957876"
+    },
+    {
+      "path": "branding/adaptive_background.svg",
+      "bytes": 122,
+      "sha256": "6a0025d8d8e834c0062d7b7e6a46b9b6cbc3a206bf812ff2d03c940f35770e29"
+    },
+    {
+      "path": "branding/adaptive_foreground.svg",
+      "bytes": 281,
+      "sha256": "43c44c6bb93688331b164b6b8c0f601872c339afd956cc65d2021eb7dcc3b60d"
+    },
+    {
+      "path": "branding/app_icon.svg",
+      "bytes": 334,
+      "sha256": "c5eac3531e84fa5d9d811f3850ec415292445783e99074d2a339b6104850fc58"
+    },
+    {
+      "path": "branding/logo.svg",
+      "bytes": 232,
+      "sha256": "249964ef3e9957984d82bd7da947910a4aaae4c01e6487d3d313bff12fc6d253"
+    },
+    {
+      "path": "branding/logo_monochrome.svg",
+      "bytes": 232,
+      "sha256": "9e231be700e66efa343d7e0ae2e15f109afbdef4d6c8dd697d182ce2ea32c6ce"
+    },
+    {
+      "path": "design-tokens/OdoTokens.kt",
+      "bytes": 683,
+      "sha256": "12beb3125f15180fe79454578491ce89ea24874740fc721e87e2ba3439c40c02"
+    },
+    {
+      "path": "design-tokens/colors.json",
+      "bytes": 309,
+      "sha256": "a0eec861c21b90c28e044c77694721b6943da894e3848162c4b4331a81943b98"
+    },
+    {
+      "path": "design-tokens/tokens.json",
+      "bytes": 919,
+      "sha256": "38a4b9a8abfbd87d7c3845b534466d53c9d7e85e8e62b490bc44dbcbed52660e"
+    },
+    {
+      "path": "empty-states/copy-id.json",
+      "bytes": 431,
+      "sha256": "772e891ac1891ed94ccfbcc8d1e0c66c4decfc52c3eacb24d517b804797ad7ca"
+    },
+    {
+      "path": "empty-states/gps_unavailable.svg",
+      "bytes": 353,
+      "sha256": "618f2a7b212535aefb5fdaf78807d1d9be88f3d29dfbec9741df24faeb21c498"
+    },
+    {
+      "path": "empty-states/no_statistics.svg",
+      "bytes": 291,
+      "sha256": "d06eb5482932c5b189aca560186f8cca647ed1386d52e8f80ed1a855550f9521"
+    },
+    {
+      "path": "empty-states/no_trips.svg",
+      "bytes": 359,
+      "sha256": "aaeb2072d8d2c4a5ab66bf981353d10ffb77e40d75526bd587020484a7720e62"
+    },
+    {
+      "path": "icons/fuel/calculator.svg",
+      "bytes": 235,
+      "sha256": "15121afb6d10ad7d1181b1696b8093efd099fc5f4fb916b918ede5f92ddd867c"
+    },
+    {
+      "path": "icons/fuel/drop.svg",
+      "bytes": 226,
+      "sha256": "f71fe3f74aa41c1aed82e51db94e9776481d75f75b7d57229941c481faab6ec7"
+    },
+    {
+      "path": "icons/fuel/pump.svg",
+      "bytes": 283,
+      "sha256": "26411ad7044eab868388a84a0176582ebc9932919e85542cf6396e926870fc1a"
+    },
+    {
+      "path": "icons/fuel/receipt.svg",
+      "bytes": 248,
+      "sha256": "8835a0c45328952acca51e587bde2dd19381e32f33edd60dc6976e79dc40ff4e"
+    },
+    {
+      "path": "icons/fuel/wallet.svg",
+      "bytes": 225,
+      "sha256": "ca9dcfd94b9daee323211643cf9226747aa69fe9437426568cbfd41ed542ef26"
+    },
+    {
+      "path": "icons/general/add.svg",
+      "bytes": 190,
+      "sha256": "72ee99e5611e0bf32810058887848054928f182780320f198d658a6a0243117e"
+    },
+    {
+      "path": "icons/general/backup.svg",
+      "bytes": 251,
+      "sha256": "f1a6b18a54e428e6a07da673fb6b821fd754d7f50d935bdaac162dc1303719ea"
+    },
+    {
+      "path": "icons/general/check.svg",
+      "bytes": 188,
+      "sha256": "ab39883334ad8ac91f8e8eb7851d4eaf20d995f3682715bf17fddc8d21122ff3"
+    },
+    {
+      "path": "icons/general/chevron.svg",
+      "bytes": 188,
+      "sha256": "57d859bddba4e21b80fb6cb8611ff28b765c43b94829ab9d8e8ad91d5fd4a440"
+    },
+    {
+      "path": "icons/general/close.svg",
+      "bytes": 194,
+      "sha256": "021651758b5f8c8ffa296ad805294d07cb3284b9c068fc6f83eba38fd26a332c"
+    },
+    {
+      "path": "icons/general/delete.svg",
+      "bytes": 230,
+      "sha256": "43904d4c518a09c6f52f40c983f0a98f013291f726dd940aab4b46ba8b677797"
+    },
+    {
+      "path": "icons/general/download.svg",
+      "bytes": 214,
+      "sha256": "62ebe53ee77450d1a46a9bddd5c1eaf7e439bee9346c4da2c6c5eea796abb7cd"
+    },
+    {
+      "path": "icons/general/edit.svg",
+      "bytes": 208,
+      "sha256": "1ffca17d1d35a0490b42e7f4fa87e70a4d3c3fb62610d14cf1d942d63d7f3ea4"
+    },
+    {
+      "path": "icons/general/info.svg",
+      "bytes": 230,
+      "sha256": "74aedfe799d5bd37136669df4603afb9b6a3c6a5a55ae7b241e12ec9ef0f5f91"
+    },
+    {
+      "path": "icons/general/moon.svg",
+      "bytes": 209,
+      "sha256": "df2d10d7c43f595237790725b5ec1279d3d8f514658de11a5171ffa15de81008"
+    },
+    {
+      "path": "icons/general/notification.svg",
+      "bytes": 217,
+      "sha256": "03f5bd98ab804cd739508644fc6138e86519ca4ce61cc2589d5d2adabe7dbec5"
+    },
+    {
+      "path": "icons/general/search.svg",
+      "bytes": 220,
+      "sha256": "c54d807a3baef8abe0242ddfd8dbcbd52ac0c2339686554bc712a22053cbc9fc"
+    },
+    {
+      "path": "icons/general/share.svg",
+      "bytes": 306,
+      "sha256": "c91cab77d11b2dfe23de9213c1d81f703f870f413247c0edbd35adcd2f13a984"
+    },
+    {
+      "path": "icons/general/upload.svg",
+      "bytes": 211,
+      "sha256": "4b413a76ec85ba2683e2a526af2e2da0a3c047ed680fe27017e7f00c6551dcab"
+    },
+    {
+      "path": "icons/index.json",
+      "bytes": 8386,
+      "sha256": "f9e60e6e060bdaaa8e85d9e512c2d9cfffe6f4b3624ae1293ef50025cfcd3c85"
+    },
+    {
+      "path": "icons/maintenance/battery.svg",
+      "bytes": 229,
+      "sha256": "0a88b27783e52a87a78a35d28be36c58eba81fc9094c3d7bae8af613cec3d21f"
+    },
+    {
+      "path": "icons/maintenance/brake.svg",
+      "bytes": 284,
+      "sha256": "398779f128d06bc22d29c76e40b093cb163b4d97559b5dcd974a5c343093f021"
+    },
+    {
+      "path": "icons/maintenance/chain.svg",
+      "bytes": 248,
+      "sha256": "0fbd116c00f49bcea81701461482e68d3bed0e469eafe8f47e75761097144c78"
+    },
+    {
+      "path": "icons/maintenance/coolant.svg",
+      "bytes": 228,
+      "sha256": "87e17507bc135c7908eed031617ae71b365db8d0da54b7bc6470d7aad72328c7"
+    },
+    {
+      "path": "icons/maintenance/engine.svg",
+      "bytes": 230,
+      "sha256": "22a7bfa440d5cd343ac25d16ea8459f808a6781cb4ffba9e5f5d09c395526e8e"
+    },
+    {
+      "path": "icons/maintenance/oil.svg",
+      "bytes": 243,
+      "sha256": "9e51bed435799de7ef8238d4d8b28c05deacad9f7bf17547a9ea5784c4b88d50"
+    },
+    {
+      "path": "icons/maintenance/service.svg",
+      "bytes": 246,
+      "sha256": "6b7574ca4e7e327337942e8e23b18ca1cf7c26168012b7b162dd00cf4bcba539"
+    },
+    {
+      "path": "icons/maintenance/wheel.svg",
+      "bytes": 251,
+      "sha256": "a6863d91c3676699e8b36c9e7a14bc042a8ca6015cccccca88a05ad31c029402"
+    },
+    {
+      "path": "icons/map/compass.svg",
+      "bytes": 234,
+      "sha256": "343cec71c17e03672bd0a1d621cec6afc39e99d1c97754776a3fd8e31c413af2"
+    },
+    {
+      "path": "icons/map/flag.svg",
+      "bytes": 218,
+      "sha256": "c9fda005dacc307b5f99ac7c591609e2acebf0fe5a5bba2f8e851daf91068151"
+    },
+    {
+      "path": "icons/map/layers.svg",
+      "bytes": 230,
+      "sha256": "bca562901fd3febdf4fa9a8e82d663d71d2695e114f83d2e3762b7d8a3df1c34"
+    },
+    {
+      "path": "icons/map/map.svg",
+      "bytes": 228,
+      "sha256": "f1686159d3acf47887a1f930dd1b694bb043b2efee8c5d88a54542325c5d6a3f"
+    },
+    {
+      "path": "icons/map/zoom_in.svg",
+      "bytes": 190,
+      "sha256": "65a6010e22b21185ac5610e6ec62d32fe8cb4dba867e17a73426af8b1e34a69c"
+    },
+    {
+      "path": "icons/map/zoom_out.svg",
+      "bytes": 181,
+      "sha256": "887ef2321590fe4de6d87b46627292931ea77aedd8eb16b1a55fbdf2bda97787"
+    },
+    {
+      "path": "icons/navigation/back.svg",
+      "bytes": 189,
+      "sha256": "56af8579ccf4a16b6f9978d7ea8753f27022d65d2b88b5e174320e1407418993"
+    },
+    {
+      "path": "icons/navigation/grid.svg",
+      "bytes": 230,
+      "sha256": "44750d6ad2a6fa6d30ebce36a415ae7b7f4f1cc2200e51c105ec5461dfbafe5f"
+    },
+    {
+      "path": "icons/navigation/history.svg",
+      "bytes": 219,
+      "sha256": "8bbac7f1400874ddabd55ee721499d98f4cc9f6d63f17d9e4e86ff6bcbb4512b"
+    },
+    {
+      "path": "icons/navigation/home.svg",
+      "bytes": 214,
+      "sha256": "d0630e07c0e18c7a4bd9a6f1a516eec92c7bfc5b95e9be59803bd6e8584dd292"
+    },
+    {
+      "path": "icons/navigation/settings.svg",
+      "bytes": 278,
+      "sha256": "6080c00693447a76df4d4012b275a569f943ea7538cee307b0f92bd6975f32a8"
+    },
+    {
+      "path": "icons/navigation/statistics.svg",
+      "bytes": 199,
+      "sha256": "143ea30750eab146d855cac2523dcebe1fc5d7889a5adbbf7d60a6e3085e9f4d"
+    },
+    {
+      "path": "icons/statistics/calendar.svg",
+      "bytes": 228,
+      "sha256": "a4aef37078af65052bc99d8c13ae55dffc7b5e7d4109ede0da9cc585ed63a0b7"
+    },
+    {
+      "path": "icons/statistics/clock.svg",
+      "bytes": 225,
+      "sha256": "e3fb360d6770f768c594f2d2142c68be38236288963f28d0aa5e8f23fd0cf725"
+    },
+    {
+      "path": "icons/statistics/distance.svg",
+      "bytes": 221,
+      "sha256": "5c8bcc60fc2778396004c2a665b5dc25ed111e9b5a39faf180e16c9fe782c651"
+    },
+    {
+      "path": "icons/statistics/pie.svg",
+      "bytes": 225,
+      "sha256": "032d8048ce5307e6ec7ba09973f24601b25cc317dcdbcaf39e3073503e75b84a"
+    },
+    {
+      "path": "icons/statistics/speed.svg",
+      "bytes": 234,
+      "sha256": "152be3f4a1dbd571788abde1b21ee9f4991fc364c67538b96a0f6a900461d8e0"
+    },
+    {
+      "path": "icons/statistics/trend.svg",
+      "bytes": 206,
+      "sha256": "9716222ff3aece08237414abfc0e7c329ca7c71644724b19c94a195d484aa3ad"
+    },
+    {
+      "path": "icons/tracking/gps.svg",
+      "bytes": 285,
+      "sha256": "8e021682358fa02afe1a5e8391c4b497e7e2ee189c679859ce15e00118f44475"
+    },
+    {
+      "path": "icons/tracking/gps_off.svg",
+      "bytes": 261,
+      "sha256": "1a27ef2f64e026de358e73e65d4738a4d0d6ec4e5ea84af57e0b9802bdda20da"
+    },
+    {
+      "path": "icons/tracking/navigate.svg",
+      "bytes": 196,
+      "sha256": "cde28757c23fd4ebe2d45bb058ab602986cb8cb14d45959d69cb1ad6f62d4108"
+    },
+    {
+      "path": "icons/tracking/pause.svg",
+      "bytes": 189,
+      "sha256": "241178d56cee767717eea103c918828bd1094d23708f8611bc09370fcc188b45"
+    },
+    {
+      "path": "icons/tracking/pin.svg",
+      "bytes": 257,
+      "sha256": "704441c1ef9a24710002865a79608519e41f564e01cc962252494b4ba45444f0"
+    },
+    {
+      "path": "icons/tracking/play.svg",
+      "bytes": 189,
+      "sha256": "7b4249395228a110f268204e3b8bdb1faca22118aa4a31e64f5a44f381418d85"
+    },
+    {
+      "path": "icons/tracking/route.svg",
+      "bytes": 267,
+      "sha256": "fa227a0e67536b62cdb2050cf491347d1639b8c776b41e21c47de72d320f0115"
+    },
+    {
+      "path": "icons/tracking/stop.svg",
+      "bytes": 186,
+      "sha256": "838358f5c9693dffff0d0966bd17dd38eb2d07462b3766c44c45cbc315bdce1a"
+    },
+    {
+      "path": "illustrations/README.md",
+      "bytes": 263,
+      "sha256": "d3debc12c3d705e03b8ccd436d8b19acd02e83027311a9d5e0424e135834bcc7"
+    },
+    {
+      "path": "illustrations/dashboard.webp",
+      "bytes": 134086,
+      "sha256": "e81ba8aa8da86c8efc0e970419bf44ddbdaabe9f8c8b48e03f9f6e17b4f88ab4"
+    },
+    {
+      "path": "illustrations/history.webp",
+      "bytes": 157050,
+      "sha256": "0c470a80db8e031110f93b18c25e0be868f5c7b7b3ef3631fc1e112ca4ec8557"
+    },
+    {
+      "path": "illustrations/settings.webp",
+      "bytes": 95306,
+      "sha256": "d202d0d4e4ac14675cc6422b84dfd03f2624b99a0b7bed28c9de23a531690733"
+    },
+    {
+      "path": "illustrations/splash.webp",
+      "bytes": 116986,
+      "sha256": "72d52bac696184a9e28aa20167b6d4c0df4a9e16ed9188631f5d618f3fc66f9d"
+    },
+    {
+      "path": "illustrations/statistics.webp",
+      "bytes": 100686,
+      "sha256": "f62ee9d53897e39d8daeefcadfea7e9d8b3c412805643a32804018012c666d49"
+    },
+    {
+      "path": "map-style/README.md",
+      "bytes": 640,
+      "sha256": "580fedac926f98a8cffca8e1d8f4224b1e92e1cb71eaa8a7569dfadefd821d46"
+    },
+    {
+      "path": "map-style/maplibre-route-overlay.json",
+      "bytes": 613,
+      "sha256": "a9879eb005c04caa78ed1196f41648627f24f08522715bb4fe43fd21d316c83f"
+    },
+    {
+      "path": "map-style/route-preview.svg",
+      "bytes": 1745,
+      "sha256": "dd927419a5f1f90d8666e0ab5e7cd8a311c18660f65096ce6834e35ca9b43b41"
+    },
+    {
+      "path": "references/illustration-preview.jpg",
+      "bytes": 112242,
+      "sha256": "a687890d51d6f998d2464a032ed46c499f98de254c5670c5638e3b1b38a2749e"
+    },
+    {
+      "path": "references/layout-specification.md",
+      "bytes": 1798,
+      "sha256": "0a78f99a538c63780f075c9bf7332ca7492c5442a65729f5be7cc353913220fd"
+    },
+    {
+      "path": "references/prompts/dashboard.txt",
+      "bytes": 705,
+      "sha256": "a724b11f9735d5d1d1af5ed49459312378d7df9377fe7d832686c24761a32cbc"
+    },
+    {
+      "path": "references/prompts/history.txt",
+      "bytes": 662,
+      "sha256": "4c080b2ed73bae128fb1a64ad02337ab5a1a5d056aae645df5ee1be54aa04500"
+    },
+    {
+      "path": "references/prompts/settings.txt",
+      "bytes": 682,
+      "sha256": "4d5eefd7be405babfc261ceb13c1378bbd54dec89e605e46e0a4430c9352a6c0"
+    },
+    {
+      "path": "references/prompts/splash.txt",
+      "bytes": 746,
+      "sha256": "7eca8bc6588dba999adac3d86a9fe85fde53d0f94a9039d798645dbbb0099a62"
+    },
+    {
+      "path": "references/prompts/statistics.txt",
+      "bytes": 666,
+      "sha256": "9c30ef27224b3517242c44eecafd930ea57344305119b7e8c3468be3aab879b8"
+    },
+    {
+      "path": "references/reference-board.png",
+      "bytes": 291914,
+      "sha256": "3ba46a99f1ad093c9b7b7e13bebde3d4ca3e356f2d2cd2ccce5e45530d0168f9"
+    },
+    {
+      "path": "typography/font-specification.md",
+      "bytes": 725,
+      "sha256": "6ea8b31754ae942e1bc7b78ce5619e5efbab781a0e41bedb9ac1179514f49233"
+    }
+  ]
+}

@@ -1,0 +1,433 @@
+[
+  {
+    "name": "home",
+    "category": "navigation",
+    "color": "#F1F5F4",
+    "svg": "icons/navigation/home.svg",
+    "android": "odo_navigation_home"
+  },
+  {
+    "name": "history",
+    "category": "navigation",
+    "color": "#F1F5F4",
+    "svg": "icons/navigation/history.svg",
+    "android": "odo_navigation_history"
+  },
+  {
+    "name": "statistics",
+    "category": "navigation",
+    "color": "#F1F5F4",
+    "svg": "icons/navigation/statistics.svg",
+    "android": "odo_navigation_statistics"
+  },
+  {
+    "name": "settings",
+    "category": "navigation",
+    "color": "#F1F5F4",
+    "svg": "icons/navigation/settings.svg",
+    "android": "odo_navigation_settings"
+  },
+  {
+    "name": "grid",
+    "category": "navigation",
+    "color": "#F1F5F4",
+    "svg": "icons/navigation/grid.svg",
+    "android": "odo_navigation_grid"
+  },
+  {
+    "name": "back",
+    "category": "navigation",
+    "color": "#F1F5F4",
+    "svg": "icons/navigation/back.svg",
+    "android": "odo_navigation_back"
+  },
+  {
+    "name": "oil",
+    "category": "maintenance",
+    "color": "#49CDA5",
+    "svg": "icons/maintenance/oil.svg",
+    "android": "odo_maintenance_oil"
+  },
+  {
+    "name": "brake",
+    "category": "maintenance",
+    "color": "#E6A23C",
+    "svg": "icons/maintenance/brake.svg",
+    "android": "odo_maintenance_brake"
+  },
+  {
+    "name": "wheel",
+    "category": "maintenance",
+    "color": "#4C9EFF",
+    "svg": "icons/maintenance/wheel.svg",
+    "android": "odo_maintenance_wheel"
+  },
+  {
+    "name": "service",
+    "category": "maintenance",
+    "color": "#EF5350",
+    "svg": "icons/maintenance/service.svg",
+    "android": "odo_maintenance_service"
+  },
+  {
+    "name": "battery",
+    "category": "maintenance",
+    "color": "#F1F5F4",
+    "svg": "icons/maintenance/battery.svg",
+    "android": "odo_maintenance_battery"
+  },
+  {
+    "name": "engine",
+    "category": "maintenance",
+    "color": "#F1F5F4",
+    "svg": "icons/maintenance/engine.svg",
+    "android": "odo_maintenance_engine"
+  },
+  {
+    "name": "chain",
+    "category": "maintenance",
+    "color": "#F1F5F4",
+    "svg": "icons/maintenance/chain.svg",
+    "android": "odo_maintenance_chain"
+  },
+  {
+    "name": "coolant",
+    "category": "maintenance",
+    "color": "#F1F5F4",
+    "svg": "icons/maintenance/coolant.svg",
+    "android": "odo_maintenance_coolant"
+  },
+  {
+    "name": "pin",
+    "category": "tracking",
+    "color": "#F1F5F4",
+    "svg": "icons/tracking/pin.svg",
+    "android": "odo_tracking_pin"
+  },
+  {
+    "name": "gps",
+    "category": "tracking",
+    "color": "#F1F5F4",
+    "svg": "icons/tracking/gps.svg",
+    "android": "odo_tracking_gps"
+  },
+  {
+    "name": "route",
+    "category": "tracking",
+    "color": "#F1F5F4",
+    "svg": "icons/tracking/route.svg",
+    "android": "odo_tracking_route"
+  },
+  {
+    "name": "navigate",
+    "category": "tracking",
+    "color": "#F1F5F4",
+    "svg": "icons/tracking/navigate.svg",
+    "android": "odo_tracking_navigate"
+  },
+  {
+    "name": "play",
+    "category": "tracking",
+    "color": "#F1F5F4",
+    "svg": "icons/tracking/play.svg",
+    "android": "odo_tracking_play"
+  },
+  {
+    "name": "pause",
+    "category": "tracking",
+    "color": "#F1F5F4",
+    "svg": "icons/tracking/pause.svg",
+    "android": "odo_tracking_pause"
+  },
+  {
+    "name": "stop",
+    "category": "tracking",
+    "color": "#F1F5F4",
+    "svg": "icons/tracking/stop.svg",
+    "android": "odo_tracking_stop"
+  },
+  {
+    "name": "gps_off",
+    "category": "tracking",
+    "color": "#F1F5F4",
+    "svg": "icons/tracking/gps_off.svg",
+    "android": "odo_tracking_gps_off"
+  },
+  {
+    "name": "layers",
+    "category": "map",
+    "color": "#F1F5F4",
+    "svg": "icons/map/layers.svg",
+    "android": "odo_map_layers"
+  },
+  {
+    "name": "map",
+    "category": "map",
+    "color": "#F1F5F4",
+    "svg": "icons/map/map.svg",
+    "android": "odo_map_map"
+  },
+  {
+    "name": "zoom_in",
+    "category": "map",
+    "color": "#F1F5F4",
+    "svg": "icons/map/zoom_in.svg",
+    "android": "odo_map_zoom_in"
+  },
+  {
+    "name": "zoom_out",
+    "category": "map",
+    "color": "#F1F5F4",
+    "svg": "icons/map/zoom_out.svg",
+    "android": "odo_map_zoom_out"
+  },
+  {
+    "name": "flag",
+    "category": "map",
+    "color": "#F1F5F4",
+    "svg": "icons/map/flag.svg",
+    "android": "odo_map_flag"
+  },
+  {
+    "name": "compass",
+    "category": "map",
+    "color": "#F1F5F4",
+    "svg": "icons/map/compass.svg",
+    "android": "odo_map_compass"
+  },
+  {
+    "name": "pump",
+    "category": "fuel",
+    "color": "#F1F5F4",
+    "svg": "icons/fuel/pump.svg",
+    "android": "odo_fuel_pump"
+  },
+  {
+    "name": "drop",
+    "category": "fuel",
+    "color": "#F1F5F4",
+    "svg": "icons/fuel/drop.svg",
+    "android": "odo_fuel_drop"
+  },
+  {
+    "name": "wallet",
+    "category": "fuel",
+    "color": "#F1F5F4",
+    "svg": "icons/fuel/wallet.svg",
+    "android": "odo_fuel_wallet"
+  },
+  {
+    "name": "receipt",
+    "category": "fuel",
+    "color": "#F1F5F4",
+    "svg": "icons/fuel/receipt.svg",
+    "android": "odo_fuel_receipt"
+  },
+  {
+    "name": "calculator",
+    "category": "fuel",
+    "color": "#F1F5F4",
+    "svg": "icons/fuel/calculator.svg",
+    "android": "odo_fuel_calculator"
+  },
+  {
+    "name": "trend",
+    "category": "statistics",
+    "color": "#F1F5F4",
+    "svg": "icons/statistics/trend.svg",
+    "android": "odo_statistics_trend"
+  },
+  {
+    "name": "clock",
+    "category": "statistics",
+    "color": "#F1F5F4",
+    "svg": "icons/statistics/clock.svg",
+    "android": "odo_statistics_clock"
+  },
+  {
+    "name": "speed",
+    "category": "statistics",
+    "color": "#F1F5F4",
+    "svg": "icons/statistics/speed.svg",
+    "android": "odo_statistics_speed"
+  },
+  {
+    "name": "calendar",
+    "category": "statistics",
+    "color": "#F1F5F4",
+    "svg": "icons/statistics/calendar.svg",
+    "android": "odo_statistics_calendar"
+  },
+  {
+    "name": "distance",
+    "category": "statistics",
+    "color": "#F1F5F4",
+    "svg": "icons/statistics/distance.svg",
+    "android": "odo_statistics_distance"
+  },
+  {
+    "name": "pie",
+    "category": "statistics",
+    "color": "#F1F5F4",
+    "svg": "icons/statistics/pie.svg",
+    "android": "odo_statistics_pie"
+  },
+  {
+    "name": "add",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/add.svg",
+    "android": "odo_general_add"
+  },
+  {
+    "name": "edit",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/edit.svg",
+    "android": "odo_general_edit"
+  },
+  {
+    "name": "delete",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/delete.svg",
+    "android": "odo_general_delete"
+  },
+  {
+    "name": "download",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/download.svg",
+    "android": "odo_general_download"
+  },
+  {
+    "name": "upload",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/upload.svg",
+    "android": "odo_general_upload"
+  },
+  {
+    "name": "share",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/share.svg",
+    "android": "odo_general_share"
+  },
+  {
+    "name": "info",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/info.svg",
+    "android": "odo_general_info"
+  },
+  {
+    "name": "check",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/check.svg",
+    "android": "odo_general_check"
+  },
+  {
+    "name": "close",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/close.svg",
+    "android": "odo_general_close"
+  },
+  {
+    "name": "chevron",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/chevron.svg",
+    "android": "odo_general_chevron"
+  },
+  {
+    "name": "search",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/search.svg",
+    "android": "odo_general_search"
+  },
+  {
+    "name": "backup",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/backup.svg",
+    "android": "odo_general_backup"
+  },
+  {
+    "name": "moon",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/moon.svg",
+    "android": "odo_general_moon"
+  },
+  {
+    "name": "notification",
+    "category": "general",
+    "color": "#F1F5F4",
+    "svg": "icons/general/notification.svg",
+    "android": "odo_general_notification"
+  },
+  {
+    "category": "general",
+    "name": "sun",
+    "svg": "icons/general/sun.svg",
+    "android": "android/res/drawable/odo_general_sun.xml"
+  },
+  {
+    "category": "general",
+    "name": "export",
+    "svg": "icons/general/export.svg",
+    "android": "android/res/drawable/odo_general_export.xml"
+  },
+  {
+    "category": "maintenance",
+    "name": "tire_pressure",
+    "svg": "icons/maintenance/tire_pressure.svg",
+    "android": "android/res/drawable/odo_maintenance_tire_pressure.xml"
+  },
+  {
+    "category": "maintenance",
+    "name": "spark_plug",
+    "svg": "icons/maintenance/spark_plug.svg",
+    "android": "android/res/drawable/odo_maintenance_spark_plug.xml"
+  },
+  {
+    "category": "maintenance",
+    "name": "cvt_belt",
+    "svg": "icons/maintenance/cvt_belt.svg",
+    "android": "android/res/drawable/odo_maintenance_cvt_belt.xml"
+  },
+  {
+    "category": "maintenance",
+    "name": "helmet",
+    "svg": "icons/maintenance/helmet.svg",
+    "android": "android/res/drawable/odo_maintenance_helmet.xml"
+  },
+  {
+    "category": "tracking",
+    "name": "odometer",
+    "svg": "icons/tracking/odometer.svg",
+    "android": "android/res/drawable/odo_tracking_odometer.xml"
+  },
+  {
+    "category": "tracking",
+    "name": "weather",
+    "svg": "icons/tracking/weather.svg",
+    "android": "android/res/drawable/odo_tracking_weather.xml"
+  },
+  {
+    "category": "fuel",
+    "name": "efficiency",
+    "svg": "icons/fuel/efficiency.svg",
+    "android": "android/res/drawable/odo_fuel_efficiency.xml"
+  },
+  {
+    "category": "map",
+    "name": "gpx",
+    "svg": "icons/map/gpx.svg",
+    "android": "android/res/drawable/odo_map_gpx.xml"
+  }
+]

@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.MotoOdo.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/odo_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/odo_splash_logo</item>
+        <item name="windowSplashScreenAnimationDuration">650</item>
+        <item name="postSplashScreenTheme">@style/Theme.MotoOdo</item>
+    </style>
+</resources>

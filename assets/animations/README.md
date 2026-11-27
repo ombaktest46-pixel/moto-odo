@@ -1,0 +1,1 @@
+Animasi adalah source Kotlin Compose nyata, bukan video/Lottie. Salin ke package project; membutuhkan Compose animation + foundation. Sambungkan reduceMotion ke preferensi pengguna/sistem. Splash tidak boleh menahan startup data. TrackingIndicator harus diberi Modifier.size(8.dp) dan hanya dikomposisikan saat halaman aktif. Belum dikompilasi di repo target yang tidak tersedia.

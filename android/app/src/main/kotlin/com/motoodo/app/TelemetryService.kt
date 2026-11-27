@@ -1,0 +1,147 @@
+package com.motoodo.app
+
+import android.Manifest
+import android.app.*
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.*
+import android.location.Location
+import android.os.*
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.*
+import io.flutter.plugin.common.EventChannel
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.*
+
+class TelemetryService : Service(), SensorEventListener {
+    companion object { var sink: EventChannel.EventSink? = null }
+    private val handler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("odo", 0) }
+    private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
+    private val sensors by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
+    private var wake: PowerManager.WakeLock? = null
+    private var previous: Location? = null
+    private var speed = 0.0
+    private var accuracy = -1.0
+    private var distance = 0.0
+    private var top = 0.0
+    private var lean = 0.0
+    private var force = 0.0
+    private var gyroTime = 0L
+    private var started = 0L
+    private var lastFix = 0L
+    private var running = false
+    private var route = JSONArray()
+    private val gravity = DoubleArray(3)
+    private val callback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) { result.locations.forEach { accept(it) } }
+    }
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!running) return
+            if (SystemClock.elapsedRealtime() - lastFix > 5000) { speed = 0.0; accuracy = -1.0 }
+            sink?.success(mapOf("speed" to speed, "accuracy" to accuracy, "total" to prefs.getFloat("total", 0f).toDouble(), "tripA" to prefs.getFloat("tripA", 0f).toDouble(), "tripB" to prefs.getFloat("tripB", 0f).toDouble(), "lean" to lean, "g" to force, "top" to top, "average" to (distance / max(1.0, (System.currentTimeMillis() - started) / 1000.0) * 3.6), "running" to true))
+            handler.postDelayed(this, 50)
+        }
+    }
+    private val checkpoint = object : Runnable {
+        override fun run() {
+            if (!running) return
+            saveActive()
+            handler.postDelayed(this, 3000)
+        }
+    }
+    private fun saveActive() {
+        if (started == 0L) return
+        prefs.edit().putLong("activeStart", started)
+            .putString("activeRoute", route.toString())
+            .putFloat("activeDistance", distance.toFloat())
+            .putFloat("activeTop", top.toFloat())
+            .putFloat("total", prefs.getFloat("total", 0f))
+            .putFloat("tripA", prefs.getFloat("tripA", 0f))
+            .putFloat("tripB", prefs.getFloat("tripB", 0f)).apply()
+    }
+    override fun onBind(intent: Intent?) = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "STOP") {
+            if (started > 0) {
+                val history = JSONArray(prefs.getString("history", "[]"))
+                history.put(JSONObject().put("start", started).put("end", System.currentTimeMillis()).put("distance", distance).put("top", top).put("route", route))
+                prefs.edit().putString("history", history.toString()).remove("activeRoute").remove("activeStart").remove("activeDistance").remove("activeTop").apply()
+                started = 0L
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (running) return START_STICKY
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) { stopSelf(); return START_NOT_STICKY }
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel("tracking", "Pelacakan perjalanan", NotificationManager.IMPORTANCE_LOW))
+        val pending = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        startForeground(1, NotificationCompat.Builder(this, "tracking").setSmallIcon(com.motoodo.app.R.drawable.odo_tracking_gps).setContentTitle("MOTO ODO • Tracking aktif").setContentText("Buka aplikasi untuk menghentikan perjalanan").setContentIntent(pending).setOngoing(true).build())
+        started = prefs.getLong("activeStart", System.currentTimeMillis())
+        route = JSONArray(prefs.getString("activeRoute", "[]"))
+        distance = prefs.getFloat("activeDistance", 0f).toDouble()
+        top = prefs.getFloat("activeTop", 0f).toDouble()
+        previous = null
+        running = true
+        handler.post(checkpoint)
+        wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MOTOODO:Tracking").apply { acquire(12 * 60 * 60 * 1000L) }
+        try {
+            fused.requestLocationUpdates(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000).setMinUpdateIntervalMillis(500).setMaxUpdateDelayMillis(1000).build(), callback, Looper.getMainLooper()).addOnFailureListener { stopSelf() }
+            listOf(Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE).forEach { type -> sensors.getDefaultSensor(type)?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } }
+            handler.post(ticker)
+        } catch (_: SecurityException) { stopSelf() }
+        return START_STICKY
+    }
+    private fun accept(location: Location) {
+        if (!location.hasAccuracy() || location.accuracy > 25 || SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos > 5_000_000_000L) return
+        val old = previous
+        if (old != null && location.elapsedRealtimeNanos <= old.elapsedRealtimeNanos) return
+        accuracy = location.accuracy.toDouble()
+        lastFix = SystemClock.elapsedRealtime()
+        val dt = if (old == null) 0.0 else (location.elapsedRealtimeNanos - old.elapsedRealtimeNanos) / 1e9
+        val meters = old?.distanceTo(location)?.toDouble() ?: 0.0
+        val raw = if (location.hasSpeed()) location.speed.toDouble() else if (dt > 0) meters / dt else 0.0
+        val moving = raw > 0.8 && (Build.VERSION.SDK_INT < 26 || !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond < 3)
+        speed = if (moving && raw < 100) raw * 3.6 else 0.0
+        if (moving && dt in 0.1..5.0 && meters < 100 * dt) {
+            val delta = min(meters, raw * dt + location.accuracy)
+            distance += delta
+            val editor = prefs.edit()
+            listOf("total", "tripA", "tripB").forEach { editor.putFloat(it, prefs.getFloat(it, 0f) + delta.toFloat()) }
+            route.put(JSONArray(listOf(location.longitude, location.latitude)))
+            editor.putString("activeRoute", route.toString()).putLong("activeStart", started)
+                .putFloat("activeDistance", distance.toFloat()).putFloat("activeTop", max(top, speed).toFloat()).apply()
+        }
+        top = max(top, speed)
+        previous = location
+        prefs.edit().putString("activeRoute", route.toString()).putLong("activeStart", started).apply()
+    }
+    override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+            for (i in 0..2) gravity[i] = gravity[i] * 0.9 + event.values[i] * 0.1
+            val measured = Math.toDegrees(atan2(-gravity[0], gravity[1]))
+            lean = lean * 0.98 + measured * 0.02
+            force = sqrt((0..2).sumOf { (event.values[it] - gravity[it]).pow(2) }) / SensorManager.GRAVITY_EARTH
+        } else {
+            if (gyroTime != 0L) lean += Math.toDegrees(-event.values[2].toDouble() * ((event.timestamp - gyroTime) / 1e9).coerceIn(0.0, 0.1))
+            gyroTime = event.timestamp
+        }
+        lean = lean.coerceIn(-90.0, 90.0)
+    }
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    override fun onDestroy() {
+        running = false
+        handler.removeCallbacks(ticker)
+        fused.removeLocationUpdates(callback)
+        sensors.unregisterListener(this)
+        wake?.let { if (it.isHeld) it.release() }
+        handler.removeCallbacks(checkpoint)
+        saveActive()
+        sink?.success(mapOf("running" to false, "speed" to 0.0))
+        super.onDestroy()
+    }
+}

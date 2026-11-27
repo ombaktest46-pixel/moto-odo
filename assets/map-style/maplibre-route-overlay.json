@@ -1,0 +1,35 @@
+{
+  "version": 8,
+  "name": "MOTO ODO route-only offline overlay",
+  "sources": {
+    "route": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#0F1A1A"
+      }
+    },
+    {
+      "id": "route",
+      "type": "line",
+      "source": "route",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#4C9EFF",
+        "line-width": 3
+      }
+    }
+  ]
+}

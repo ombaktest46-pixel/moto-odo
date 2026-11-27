@@ -1,0 +1,15 @@
+{
+  "primary": "#2E7D64",
+  "active": "#49CDA5",
+  "surface": "#0F1A1A",
+  "surface2": "#1E2728",
+  "background": "#0B1112",
+  "accent": "#F59E52",
+  "info": "#4C9EFF",
+  "success": "#34C759",
+  "warning": "#E6A23C",
+  "danger": "#EF5350",
+  "text": "#F1F5F4",
+  "secondary": "#B2C2BE",
+  "muted": "#708781"
+}

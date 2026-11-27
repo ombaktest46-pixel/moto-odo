@@ -1,0 +1,31 @@
+{
+  "no_trips": {
+    "title": "Belum ada perjalanan",
+    "body": "Mulai pelacakan untuk mencatat rute pertama.",
+    "action": "Mulai perjalanan"
+  },
+  "no_statistics": {
+    "title": "Statistik belum tersedia",
+    "body": "Ringkasan muncul setelah perjalanan tersimpan."
+  },
+  "gps_unavailable": {
+    "title": "Lokasi belum tersedia",
+    "body": "Periksa izin lokasi dan pengaturan GPS.",
+    "action": "Periksa izin"
+  },
+  "no_fuel_logs": {
+    "title": "Belum ada catatan BBM",
+    "body": "Catat pengisian bensin untuk memantau konsumsi km/L.",
+    "action": "Tambah isi BBM"
+  },
+  "no_maintenance": {
+    "title": "Jadwal servis kosong",
+    "body": "Tambahkan pengingat ganti oli, CVT, atau kampas rem.",
+    "action": "Tambah servis"
+  },
+  "offline_map": {
+    "title": "Peta sedang offline",
+    "body": "Pelacakan GPS tetap aktif, namun tampilan peta butuh koneksi.",
+    "action": "Coba lagi"
+  }
+}

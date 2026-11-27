@@ -1,0 +1,71 @@
+name: moto_odo
+description: MOTO ODO High-Precision Motorcycle Telemetry, Odometer, and Trip Recorder.
+publish_to: 'none'
+version: 2.2.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_svg: ^2.0.10+1
+  lottie: ^3.1.2
+  shared_preferences: ^2.3.2
+  permission_handler: ^11.3.1
+  intl: ^0.19.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/manifest.json
+    - assets/design-tokens/
+    - assets/animations/
+    - assets/animations/fuel/
+    - assets/animations/maintenance/
+    - assets/animations/odometer/
+    - assets/animations/speed/
+    - assets/animations/splash/
+    - assets/animations/tracking/
+    - assets/animations/transitions/
+    - assets/branding/
+    - assets/empty-states/
+    - assets/icons/
+    - assets/icons/fuel/
+    - assets/icons/general/
+    - assets/icons/maintenance/
+    - assets/icons/map/
+    - assets/icons/navigation/
+    - assets/icons/statistics/
+    - assets/icons/tracking/
+    - assets/illustrations/
+    - assets/map-style/
+    - assets/typography/
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/typography/Inter.ttf
+          weight: 400
+        - asset: assets/typography/Inter.ttf
+          weight: 500
+        - asset: assets/typography/Inter.ttf
+          weight: 600
+        - asset: assets/typography/Inter.ttf
+          weight: 700
+    - family: Manrope
+      fonts:
+        - asset: assets/typography/Manrope.ttf
+          weight: 400
+        - asset: assets/typography/Manrope.ttf
+          weight: 500
+        - asset: assets/typography/Manrope.ttf
+          weight: 600
+        - asset: assets/typography/Manrope.ttf
+          weight: 700
