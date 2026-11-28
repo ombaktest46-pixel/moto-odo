@@ -4,6 +4,7 @@ import 'core/app_state.dart';
 import 'screens/dashboard_tab.dart';
 import 'screens/history_tab.dart';
 import 'screens/settings_tab.dart';
+import 'screens/sheets/maintenance_sheet.dart';
 import 'screens/splash_screen.dart';
 import 'screens/statistics_tab.dart';
 import 'theme/app_theme.dart';
@@ -29,20 +30,29 @@ class MotoOdoApp extends StatefulWidget {
   State<MotoOdoApp> createState() => _MotoOdoAppState();
 }
 
-class _MotoOdoAppState extends State<MotoOdoApp> {
+class _MotoOdoAppState extends State<MotoOdoApp> with WidgetsBindingObserver {
   late final AppState _state;
   late final bool _ownsState;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ownsState = widget.externalState == null;
     _state = widget.externalState ?? AppState();
     _state.initialize();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _state.onAppResumed();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_ownsState) {
       _state.dispose();
     }
@@ -84,6 +94,15 @@ class MainShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (state.pendingOpenMaintenanceSheet) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted && state.pendingOpenMaintenanceSheet) {
+          state.consumePendingMaintenanceSheet();
+          showMaintenanceSheet(context, state);
+        }
+      });
+    }
+
     final bool reduceMotion = AppMotion.shouldReduce(
       context,
       userPreference: state.settings.reduceMotion,

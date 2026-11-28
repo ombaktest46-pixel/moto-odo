@@ -636,6 +636,7 @@ class AppState extends ChangeNotifier {
   bool _splashVisible = true;
   bool _busy = false;
   int _selectedTab = 0;
+  bool _pendingOpenMaintenanceSheet = false;
   String? _bannerError;
 
   double _totalMeters = 0.0;
@@ -664,6 +665,7 @@ class AppState extends ChangeNotifier {
   bool get splashVisible => _splashVisible;
   bool get busy => _busy;
   int get selectedTab => _selectedTab;
+  bool get pendingOpenMaintenanceSheet => _pendingOpenMaintenanceSheet;
   String? get bannerError => _bannerError;
 
   double get totalMeters => _totalMeters;
@@ -821,6 +823,7 @@ class AppState extends ChangeNotifier {
     if (_settings.autoTracking && _locationPermissionGranted && !_isRunning) {
       await startTracking(silentIfDenied: true);
     }
+    await syncWidgetState();
 
     final int remainingSplashMs =
         AppMotion.splash.inMilliseconds - splashTimer.elapsedMilliseconds;
@@ -831,6 +834,59 @@ class AppState extends ChangeNotifier {
     _initialized = true;
     _splashVisible = false;
     notifyListeners();
+  }
+
+  Future<void> onAppResumed() async {
+    if (!_initialized) return;
+    try {
+      final PermissionStatus locStatus = await Permission.locationWhenInUse.status;
+      _locationPermissionGranted = locStatus.isGranted;
+    } catch (_) {}
+    await refreshNativeSnapshot();
+    await syncWidgetState();
+  }
+
+  void consumePendingMaintenanceSheet() {
+    _pendingOpenMaintenanceSheet = false;
+  }
+
+  Future<void> syncWidgetState() async {
+    final String maintJson = jsonEncode(
+      primaryMaintenanceTiles
+          .map((MaintenanceItem item) => item.toJson())
+          .toList(growable: false),
+    );
+    await _invokeNative('syncWidget', <String, dynamic>{
+      'autoTracking': _settings.autoTracking,
+      'useMiles': _settings.useMiles,
+      'highContrast': _settings.highContrast,
+      'bikeName': _settings.bikeName,
+      'maintenance': maintJson,
+    });
+  }
+
+  void _applyWidgetNavTarget(String rawTarget) {
+    final String target = rawTarget.trim().toLowerCase();
+    switch (target) {
+      case 'dashboard':
+        _selectedTab = 0;
+        break;
+      case 'history':
+        _selectedTab = 1;
+        break;
+      case 'maintenance':
+        _selectedTab = 0;
+        _pendingOpenMaintenanceSheet = true;
+        break;
+      case 'start_tracking':
+        _selectedTab = 0;
+        if (!_settings.autoTracking) {
+          _settings = _settings.copyWith(autoTracking: true);
+          unawaited(_persistSettings());
+        }
+        unawaited(startTracking());
+        break;
+    }
   }
 
   void dismissBannerError() {
@@ -998,17 +1054,31 @@ class AppState extends ChangeNotifier {
       _avgSpeedKmh = (event['average'] as num?)?.toDouble() ?? _avgSpeedKmh;
     }
     if (event.containsKey('running')) {
+      final bool wasRunning = _isRunning;
       _isRunning = event['running'] == true;
       if (!_isRunning) {
         _isPaused = false;
         _speedKmh = 0.0;
+        if (wasRunning) {
+          unawaited(refreshNativeSnapshot());
+        }
       }
     }
     if (event.containsKey('paused')) {
       _isPaused = event['paused'] == true;
     }
+    if (event['autoTracking'] is bool) {
+      final bool nextAuto = event['autoTracking'] as bool;
+      if (_settings.autoTracking != nextAuto) {
+        _settings = _settings.copyWith(autoTracking: nextAuto);
+        unawaited(_persistSettings());
+      }
+    }
     if (event.containsKey('activeRoute') && event['activeRoute'] is String) {
       _activeRoute = _parseRouteString(event['activeRoute'] as String);
+    }
+    if (event['navTarget'] is String) {
+      _applyWidgetNavTarget(event['navTarget'] as String);
     }
     notifyListeners();
   }
@@ -1079,8 +1149,25 @@ class AppState extends ChangeNotifier {
       if (activeRouteRaw != null) {
         _activeRoute = _parseRouteString(activeRouteRaw);
       }
-      if (snap['running'] is bool && !_isRunning) {
+      if (snap['running'] is bool) {
         _isRunning = snap['running'] as bool;
+        if (!_isRunning) {
+          _isPaused = false;
+          _speedKmh = 0.0;
+        }
+      }
+      if (snap['paused'] is bool) {
+        _isPaused = _isRunning && (snap['paused'] as bool);
+      }
+      if (snap['widgetAutoTracking'] is bool) {
+        final bool nextAuto = snap['widgetAutoTracking'] as bool;
+        if (_settings.autoTracking != nextAuto) {
+          _settings = _settings.copyWith(autoTracking: nextAuto);
+          await _persistSettings();
+        }
+      }
+      if (snap['navTarget'] is String) {
+        _applyWidgetNavTarget(snap['navTarget'] as String);
       }
       await _persistFallbackTelemetry();
       notifyListeners();
@@ -1176,6 +1263,7 @@ class AppState extends ChangeNotifier {
     } else if (!enabled && _isRunning) {
       await stopTracking();
     }
+    await syncWidgetState();
   }
 
   Future<void> updateSettings(AppSettingsData updated) async {
@@ -1187,6 +1275,7 @@ class AppState extends ChangeNotifier {
         'enabled': _settings.keepScreenOn,
       });
     }
+    await syncWidgetState();
     notifyListeners();
   }
 
@@ -1195,6 +1284,7 @@ class AppState extends ChangeNotifier {
     _totalMeters = km * 1000.0;
     await _invokeNative('calibrate', <String, dynamic>{'km': km});
     await _persistFallbackTelemetry();
+    await syncWidgetState();
     notifyListeners();
   }
 
@@ -1217,6 +1307,7 @@ class AppState extends ChangeNotifier {
     final String encoded = jsonEncode(chronological);
     await _invokeNative('setHistory', <String, dynamic>{'history': encoded});
     await _persistFallbackTelemetry();
+    await syncWidgetState();
   }
 
   Future<void> addManualTrip({
@@ -1279,6 +1370,7 @@ class AppState extends ChangeNotifier {
       );
     }).toList();
     await _persistMaintenance();
+    await syncWidgetState();
     notifyListeners();
   }
 
@@ -1287,12 +1379,14 @@ class AppState extends ChangeNotifier {
         .map((MaintenanceItem item) => item.id == updated.id ? updated : item)
         .toList();
     await _persistMaintenance();
+    await syncWidgetState();
     notifyListeners();
   }
 
   Future<void> resetMaintenanceDefaults() async {
     _maintenance = MaintenanceItem.defaultCatalog();
     await _persistMaintenance();
+    await syncWidgetState();
     notifyListeners();
   }
 
@@ -1545,6 +1639,7 @@ class AppState extends ChangeNotifier {
         'enabled': _settings.keepScreenOn,
       });
       await refreshNativeSnapshot();
+      await syncWidgetState();
       return true;
     } catch (_) {
       return false;

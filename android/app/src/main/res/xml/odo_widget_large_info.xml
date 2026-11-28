@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/odo_widget_large_desc"
+    android:initialLayout="@layout/odo_widget_large"
+    android:maxResizeHeight="260dp"
+    android:maxResizeWidth="520dp"
+    android:minHeight="110dp"
+    android:minResizeHeight="110dp"
+    android:minResizeWidth="220dp"
+    android:minWidth="250dp"
+    android:previewImage="@drawable/odo_widget_large_preview"
+    android:previewLayout="@layout/odo_widget_large"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="2"
+    android:targetCellWidth="4"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moto_odo/core/app_state.dart';
 import 'package:moto_odo/core/asset_registry.dart';
 import 'package:moto_odo/core/formatters.dart';
 import 'package:moto_odo/theme/app_theme.dart';
@@ -14,6 +17,7 @@ import 'package:moto_odo/widgets/animations/splash_reveal.dart';
 import 'package:moto_odo/widgets/animations/tracking_indicator.dart';
 import 'package:moto_odo/widgets/odo_bottom_nav.dart';
 import 'package:moto_odo/widgets/odo_illustration_header.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('OdoFormatters id_ID locale formatting', () {
@@ -177,6 +181,82 @@ void main() {
       expect(tester.getSize(historyTab).width, greaterThanOrEqualTo(48.0));
       await tester.tap(historyTab);
       expect(tappedIndex, 1);
+    });
+  });
+
+  group('Phase 5 Home Screen Widget synchronization', () {
+    const MethodChannel channel = MethodChannel('com.motoodo.app/telemetry');
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('syncs odometer, settings, maintenance JSON, and widget deep-links', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final List<MethodCall> recordedCalls = <MethodCall>[];
+      Map<String, dynamic> mockSnapshot = <String, dynamic>{
+        'total': 510300.0,
+        'tripA': 12400.0,
+        'tripB': 64400.0,
+        'history': '[]',
+        'activeRoute': '[]',
+        'running': false,
+        'paused': false,
+        'navTarget': 'history',
+        'widgetAutoTracking': false,
+      };
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        recordedCalls.add(call);
+        if (call.method == 'snapshot') {
+          return mockSnapshot;
+        }
+        if (call.method == 'syncWidget') {
+          return true;
+        }
+        return null;
+      });
+
+      final AppState appState = AppState();
+      await appState.refreshNativeSnapshot();
+      expect(appState.totalKm, closeTo(510.3, 1e-3));
+      expect(appState.selectedTab, 1);
+      expect(appState.settings.autoTracking, isFalse);
+
+      await appState.markMaintenanceServiced('oil', customOdometerKm: 500.0);
+      final MethodCall syncCall = recordedCalls.lastWhere(
+        (MethodCall c) => c.method == 'syncWidget',
+      );
+      final Map<dynamic, dynamic> syncArgs =
+          syncCall.arguments as Map<dynamic, dynamic>;
+      expect(syncArgs['autoTracking'], isFalse);
+      expect(syncArgs['useMiles'], isFalse);
+      final List<dynamic> maintPayload =
+          jsonDecode(syncArgs['maintenance'] as String) as List<dynamic>;
+      expect(maintPayload.length, 4);
+
+      mockSnapshot = <String, dynamic>{
+        'total': 512000.0,
+        'tripA': 14100.0,
+        'tripB': 66100.0,
+        'history': '[]',
+        'activeRoute': '[]',
+        'running': true,
+        'paused': true,
+        'navTarget': 'maintenance',
+      };
+      await appState.refreshNativeSnapshot();
+      expect(appState.selectedTab, 0);
+      expect(appState.pendingOpenMaintenanceSheet, isTrue);
+      expect(appState.isRunning, isTrue);
+      expect(appState.isPaused, isTrue);
+      appState.consumePendingMaintenanceSheet();
+      expect(appState.pendingOpenMaintenanceSheet, isFalse);
+      appState.dispose();
     });
   });
 }

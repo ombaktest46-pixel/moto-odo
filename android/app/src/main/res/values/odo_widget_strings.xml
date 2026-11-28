@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="odo_widget_small_label">MOTO ODO (2×2)</string>
+    <string name="odo_widget_large_label">MOTO ODO Rute &amp; Servis (4×2)</string>
+    <string name="odo_widget_small_desc">Odometer, kontrol cepat Auto Tracking, dan status perawatan motor.</string>
+    <string name="odo_widget_large_desc">Odometer, status GPS, 4 indikator perawatan motor, dan peta rute perjalanan.</string>
+    <string name="odo_widget_odo_desc">Odometer motor. Ketuk untuk membuka Dashboard.</string>
+    <string name="odo_widget_toggle_desc">Ubah status pelacakan perjalanan GPS.</string>
+    <string name="odo_widget_maint_desc">Status perawatan motor. Ketuk untuk membuka detail perawatan.</string>
+    <string name="odo_widget_map_desc">Peta rute perjalanan terakhir. Ketuk untuk membuka tab Riwayat.</string>
+</resources>

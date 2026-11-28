@@ -346,6 +346,6 @@ Checklist ini dirancang modular agar pengerjaan dapat dieksekusi, diverifikasi, 
 - [x] Bangun `SettingsTab` dengan kartu 6 baris menu persis mockup (*Tampilan*, *Pelacakan & GPS*, *Perawatan*, *Bensin & Konsumsi*, *Data & Backup*, *Tentang*) beserta seluruh sub-sheet fungsionalnya (`MaintenanceSheet` 12 ikon servis, `FuelSheet` 6 ikon BBM + kalkulator + `FuelLevelAnim`, `AppearanceSheet` pratinjau branding/ikon/ilustrasi, `BackupSheet` ekspor/impor JSON & CSV, dan `AboutSheet` `wordmark_horizontal.svg` + lisensi OFL + `manifest.json`).
 
 ### Phase 5 — Android Home Screen Widget (2x2 & 4x2), Sinkronisasi Kotlin, & Verifikasi Akhir
-- [ ] Perluas `MainActivity.kt` & `TelemetryService.kt` untuk sinkronisasi Auto Tracking, ekspor/impor riwayat, serta broadcast pembaruan AppWidget.
-- [ ] Implementasikan `OdoWidgetSmallProvider.kt` (2x2) dan `OdoWidgetLargeProvider.kt` (4x2 dengan snapshot rute Canvas di sisi kanan) beserta layout XML dan metadata `appwidget-provider` di `AndroidManifest.xml`.
-- [ ] Jalankan verifikasi menyeluruh: audit pemakaian 100% aset fungsional di kode, `flutter analyze`, `flutter test`, dan build APK untuk memastikan 0 error kompilasi dan ukuran APK tetap ramping.
+- [x] Perluas `MainActivity.kt` & `TelemetryService.kt` untuk sinkronisasi Auto Tracking, ekspor/impor riwayat, serta broadcast pembaruan AppWidget.
+- [x] Implementasikan `OdoWidgetSmallProvider.kt` (2x2) dan `OdoWidgetLargeProvider.kt` (4x2 dengan snapshot rute Canvas di sisi kanan) beserta layout XML dan metadata `appwidget-provider` di `AndroidManifest.xml`.
+- [x] Jalankan verifikasi menyeluruh: audit pemakaian 100% aset fungsional di kode, `flutter analyze`, `flutter test`, dan build APK untuk memastikan 0 error kompilasi dan ukuran APK tetap ramping.

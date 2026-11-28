@@ -22,10 +22,32 @@ class MainActivity : FlutterActivity() {
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSaveContent: String? = null
     private var pendingOpenResult: MethodChannel.Result? = null
+    private var pendingNavTarget: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        captureWidgetIntent(intent, dispatchToStream = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureWidgetIntent(intent, dispatchToStream = true)
+    }
+
+    private fun captureWidgetIntent(sourceIntent: Intent?, dispatchToStream: Boolean) {
+        val navTarget = sourceIntent?.getStringExtra(OdoWidgetUpdater.EXTRA_NAV_TARGET)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return
+        sourceIntent.removeExtra(OdoWidgetUpdater.EXTRA_NAV_TARGET)
+        val sink = TelemetryService.sink
+        if (dispatchToStream && sink != null) {
+            sink.success(mapOf("navTarget" to navTarget))
+        } else {
+            pendingNavTarget = navTarget
+        }
     }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
@@ -55,6 +77,7 @@ class MainActivity : FlutterActivity() {
                             this,
                             Intent(this, TelemetryService::class.java)
                         )
+                        OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(null)
                     }
                     "pause" -> {
@@ -70,9 +93,20 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "stop" -> {
-                        startService(
-                            Intent(this, TelemetryService::class.java).setAction("STOP")
-                        )
+                        if (TelemetryService.isAlive) {
+                            startService(
+                                Intent(this, TelemetryService::class.java).setAction("STOP")
+                            )
+                        } else {
+                            prefs.edit()
+                                .remove("activeStart")
+                                .remove("activeRoute")
+                                .remove("activeDistance")
+                                .remove("activeTop")
+                                .remove("activePaused")
+                                .apply()
+                            OdoWidgetUpdater.updateAllWidgets(this)
+                        }
                         result.success(null)
                     }
                     "reset" -> {
@@ -85,6 +119,7 @@ class MainActivity : FlutterActivity() {
                         val km = call.argument<Number>("km")!!.toDouble()
                         require(km.isFinite() && km >= 0.0)
                         prefs.edit().putFloat("total", (km * 1000.0).toFloat()).apply()
+                        OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(null)
                     }
                     "screen" -> {
@@ -101,19 +136,57 @@ class MainActivity : FlutterActivity() {
                     "setHistory" -> {
                         val historyJson = call.argument<String>("history") ?: "[]"
                         prefs.edit().putString("history", historyJson).apply()
+                        OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(null)
                     }
+                    "syncWidget" -> {
+                        val editor = prefs.edit()
+                        call.argument<Boolean>("autoTracking")?.let {
+                            editor.putBoolean("autoTracking", it)
+                        }
+                        call.argument<Boolean>("useMiles")?.let {
+                            editor.putBoolean("useMiles", it)
+                        }
+                        call.argument<Boolean>("highContrast")?.let {
+                            editor.putBoolean("highContrast", it)
+                        }
+                        call.argument<String>("bikeName")?.let {
+                            editor.putString("bikeName", it)
+                        }
+                        call.argument<String>("maintenance")?.let {
+                            editor.putString("widgetMaintenance", it)
+                        }
+                        editor.apply()
+                        OdoWidgetUpdater.updateAllWidgets(this)
+                        result.success(true)
+                    }
                     "snapshot" -> {
-                        result.success(
-                            mapOf(
-                                "total" to prefs.getFloat("total", 0f).toDouble(),
-                                "tripA" to prefs.getFloat("tripA", 0f).toDouble(),
-                                "tripB" to prefs.getFloat("tripB", 0f).toDouble(),
-                                "history" to (prefs.getString("history", "[]") ?: "[]"),
-                                "activeRoute" to (prefs.getString("activeRoute", "[]") ?: "[]"),
-                                "running" to prefs.contains("activeStart")
-                            )
-                        )
+                        val isRunning = prefs.contains("activeStart")
+                        val isPaused = isRunning && prefs.getBoolean("activePaused", false)
+                        val consumedNav = pendingNavTarget
+                        pendingNavTarget = null
+                        val widgetChangedAuto = prefs.getBoolean("widgetChangedAutoTracking", false)
+                        val widgetAutoVal: Boolean? = if (widgetChangedAuto) {
+                            prefs.edit().putBoolean("widgetChangedAutoTracking", false).apply()
+                            prefs.getBoolean("autoTracking", true)
+                        } else {
+                            null
+                        }
+                        val payload = HashMap<String, Any?>()
+                        payload["total"] = prefs.getFloat("total", 0f).toDouble()
+                        payload["tripA"] = prefs.getFloat("tripA", 0f).toDouble()
+                        payload["tripB"] = prefs.getFloat("tripB", 0f).toDouble()
+                        payload["history"] = prefs.getString("history", "[]") ?: "[]"
+                        payload["activeRoute"] = prefs.getString("activeRoute", "[]") ?: "[]"
+                        payload["running"] = isRunning
+                        payload["paused"] = isPaused
+                        if (consumedNav != null) {
+                            payload["navTarget"] = consumedNav
+                        }
+                        if (widgetAutoVal != null) {
+                            payload["widgetAutoTracking"] = widgetAutoVal
+                        }
+                        result.success(payload)
                     }
                     "replaceData" -> {
                         val totalMeters = (call.argument<Number>("total")?.toDouble() ?: 0.0)
@@ -123,9 +196,11 @@ class MainActivity : FlutterActivity() {
                         val tripBMeters = (call.argument<Number>("tripB")?.toDouble() ?: 0.0)
                             .coerceAtLeast(0.0)
                         val historyJson = call.argument<String>("history") ?: "[]"
-                        startService(
-                            Intent(this, TelemetryService::class.java).setAction("ABORT")
-                        )
+                        if (TelemetryService.isAlive) {
+                            startService(
+                                Intent(this, TelemetryService::class.java).setAction("ABORT")
+                            )
+                        }
                         prefs.edit()
                             .putFloat("total", totalMeters.toFloat())
                             .putFloat("tripA", tripAMeters.toFloat())
@@ -135,7 +210,9 @@ class MainActivity : FlutterActivity() {
                             .remove("activeRoute")
                             .remove("activeDistance")
                             .remove("activeTop")
+                            .remove("activePaused")
                             .apply()
+                        OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(true)
                     }
                     "saveDocument" -> {
@@ -284,6 +361,7 @@ class MainActivity : FlutterActivity() {
                 Intent(this, TelemetryService::class.java)
             )
         }
+        OdoWidgetUpdater.updateAllWidgets(this)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

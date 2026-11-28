@@ -18,6 +18,8 @@ import kotlin.math.*
 class TelemetryService : Service(), SensorEventListener {
     companion object {
         var sink: EventChannel.EventSink? = null
+        @Volatile
+        var isAlive: Boolean = false
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -36,6 +38,8 @@ class TelemetryService : Service(), SensorEventListener {
     private var gyroTime = 0L
     private var started = 0L
     private var lastFix = 0L
+    private var lastWidgetPushMs = 0L
+    private var lastWidgetDistance = 0.0
     private var running = false
     private var paused = false
     private var aborting = false
@@ -82,7 +86,20 @@ class TelemetryService : Service(), SensorEventListener {
         override fun run() {
             if (!running) return
             saveActive()
+            maybeRefreshWidgets()
             handler.postDelayed(this, 3000)
+        }
+    }
+
+    private fun maybeRefreshWidgets(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (force ||
+            abs(distance - lastWidgetDistance) >= 50.0 ||
+            now - lastWidgetPushMs >= 15000L
+        ) {
+            lastWidgetDistance = distance
+            lastWidgetPushMs = now
+            OdoWidgetUpdater.updateAllWidgets(this)
         }
     }
 
@@ -90,6 +107,7 @@ class TelemetryService : Service(), SensorEventListener {
         if (started == 0L || aborting) return
         prefs.edit()
             .putLong("activeStart", started)
+            .putBoolean("activePaused", paused)
             .putString("activeRoute", route.toString())
             .putFloat("activeDistance", distance.toFloat())
             .putFloat("activeTop", top.toFloat())
@@ -130,8 +148,10 @@ class TelemetryService : Service(), SensorEventListener {
                     paused = true
                     speed = 0.0
                     previous = null
+                    prefs.edit().putBoolean("activePaused", true).apply()
                     val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
                     manager.notify(1, buildNotification(true))
+                    maybeRefreshWidgets(force = true)
                 }
                 return START_STICKY
             }
@@ -139,14 +159,18 @@ class TelemetryService : Service(), SensorEventListener {
                 if (running && paused) {
                     paused = false
                     previous = null
+                    prefs.edit().putBoolean("activePaused", false).apply()
                     val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
                     manager.notify(1, buildNotification(false))
+                    maybeRefreshWidgets(force = true)
                 }
                 return START_STICKY
             }
             "ABORT" -> {
                 aborting = true
                 started = 0L
+                prefs.edit().remove("activePaused").apply()
+                OdoWidgetUpdater.updateAllWidgets(this)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -171,10 +195,12 @@ class TelemetryService : Service(), SensorEventListener {
                         .remove("activeStart")
                         .remove("activeDistance")
                         .remove("activeTop")
+                        .remove("activePaused")
                         .apply()
                     started = 0L
                 }
                 aborting = true
+                OdoWidgetUpdater.updateAllWidgets(this)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -204,12 +230,20 @@ class TelemetryService : Service(), SensorEventListener {
 
         aborting = false
         paused = false
+        isAlive = true
         started = prefs.getLong("activeStart", System.currentTimeMillis())
         route = JSONArray(prefs.getString("activeRoute", "[]"))
         distance = prefs.getFloat("activeDistance", 0f).toDouble()
+        lastWidgetDistance = distance
+        lastWidgetPushMs = SystemClock.elapsedRealtime()
         top = prefs.getFloat("activeTop", 0f).toDouble()
         previous = null
         running = true
+        prefs.edit()
+            .putLong("activeStart", started)
+            .putBoolean("activePaused", false)
+            .apply()
+        OdoWidgetUpdater.updateAllWidgets(this)
         handler.post(checkpoint)
         wake = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MOTOODO:Tracking")
@@ -278,10 +312,12 @@ class TelemetryService : Service(), SensorEventListener {
             route.put(JSONArray(listOf(location.longitude, location.latitude)))
             editor.putString("activeRoute", route.toString())
                 .putLong("activeStart", started)
+                .putBoolean("activePaused", false)
                 .putFloat("activeDistance", distance.toFloat())
                 .putFloat("activeTop", max(top, speed).toFloat())
                 .apply()
             sink?.success(mapOf("activeRoute" to route.toString()))
+            maybeRefreshWidgets()
         }
         top = max(top, speed)
         previous = location
@@ -308,6 +344,7 @@ class TelemetryService : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onDestroy() {
+        isAlive = false
         running = false
         paused = false
         handler.removeCallbacks(ticker)
@@ -318,6 +355,7 @@ class TelemetryService : Service(), SensorEventListener {
         if (!aborting) {
             saveActive()
         }
+        OdoWidgetUpdater.updateAllWidgets(this)
         sink?.success(mapOf("running" to false, "paused" to false, "speed" to 0.0))
         super.onDestroy()
     }
