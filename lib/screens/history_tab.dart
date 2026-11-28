@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import '../core/app_state.dart';
 import '../core/asset_registry.dart';
+import '../core/dark_map_engine.dart';
 import '../core/formatters.dart';
 import '../theme/app_theme.dart';
 import '../widgets/odo_empty_state.dart';
 import '../widgets/odo_illustration_header.dart';
 import '../widgets/odo_svg_icon.dart';
 import '../widgets/route_canvas.dart';
+import '../widgets/trip_route_thumbnail.dart';
 import 'sheets/full_map_sheet.dart';
 import 'sheets/trip_detail_sheet.dart';
 
@@ -33,7 +35,11 @@ class _HistoryTabState extends State<HistoryTab> {
   _HistoryFilter _filter = _HistoryFilter.all;
   DateTimeRange? _customRange;
   bool _searchOpen = false;
+  bool _mapVisible = true;
   final TextEditingController _searchCtrl = TextEditingController();
+
+  /// Jika null, peta menampilkan "Semua Rute" pada filter aktif.
+  /// Jika berisi ID perjalanan, peta memfokuskan pada rute perjalanan tersebut.
   String? _selectedTripId;
 
   @override
@@ -108,6 +114,7 @@ class _HistoryTabState extends State<HistoryTab> {
       setState(() {
         _customRange = picked;
         _filter = _HistoryFilter.customRange;
+        _selectedTripId = null;
       });
     }
   }
@@ -204,6 +211,65 @@ class _HistoryTabState extends State<HistoryTab> {
     }
   }
 
+  Future<void> _confirmDeleteTrip(TripRecord trip) async {
+    final String odoPreserveStr = OdoFormatters.formatDistanceKm(
+      widget.state.totalKm,
+      miles: widget.state.settings.useMiles,
+      decimals: 1,
+    );
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('Hapus Perjalanan?'),
+        content: Text(
+          'Riwayat perjalanan ini beserta rekaman rutenya akan dihapus permanen. '
+          'Total odometer ($odoPreserveStr) tetap tersimpan terpisah dan tidak berkurang.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      if (_selectedTripId == trip.id) {
+        setState(() => _selectedTripId = null);
+      }
+      await widget.state.deleteTrip(trip.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Perjalanan dihapus.')),
+        );
+      }
+    }
+  }
+
+  String _formatCoordPair(List<double> pt) {
+    if (pt.length < 2) return '—';
+    return '${pt[1].toStringAsFixed(5)}, ${pt[0].toStringAsFixed(5)}';
+  }
+
+  String _formatShortDuration(Duration duration) {
+    final int totalMins = duration.inMinutes;
+    if (totalMins <= 0) {
+      final int secs = duration.inSeconds;
+      return secs > 0 ? '$secs dtk' : '—';
+    }
+    if (totalMins >= 60) {
+      final int h = totalMins ~/ 60;
+      final int m = totalMins % 60;
+      return m > 0 ? '$h j $m m' : '$h j';
+    }
+    return '$totalMins m';
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool miles = widget.state.settings.useMiles;
@@ -214,16 +280,45 @@ class _HistoryTabState extends State<HistoryTab> {
       (double sum, TripRecord t) => sum + t.distanceMeters,
     );
 
-    TripRecord? selectedTrip;
-    if (visibleTrips.isNotEmpty) {
+    TripRecord? focusedTrip;
+    if (_selectedTripId != null) {
       for (final TripRecord t in visibleTrips) {
         if (t.id == _selectedTripId) {
-          selectedTrip = t;
+          focusedTrip = t;
           break;
         }
       }
-      selectedTrip ??= visibleTrips.first;
     }
+
+    final TripRecord? gpxTargetTrip =
+        focusedTrip ?? (visibleTrips.isNotEmpty ? visibleTrips.first : null);
+
+    // Kumpulan seluruh rute pada filter aktif (setiap trip adalah polyline TERPISAH)
+    final List<MapRouteEntry> routeEntries = <MapRouteEntry>[];
+    int totalGpsPointsInFilter = 0;
+    int tripsWithGpsCount = 0;
+
+    for (final TripRecord trip in visibleTrips) {
+      if (trip.route.isNotEmpty) {
+        tripsWithGpsCount++;
+        totalGpsPointsInFilter += trip.route.length;
+        routeEntries.add(
+          MapRouteEntry(
+            id: trip.id,
+            points: trip.route,
+            selected: focusedTrip == null || focusedTrip.id == trip.id,
+            distanceMeters: trip.distanceMeters,
+            title: trip.title,
+          ),
+        );
+      }
+    }
+
+    final String totalOdoText = OdoFormatters.formatDistanceKm(
+      widget.state.totalKm,
+      miles: miles,
+      decimals: 1,
+    );
 
     return OdoScrollPage(
       header: OdoIllustrationHeader(
@@ -246,13 +341,20 @@ class _HistoryTabState extends State<HistoryTab> {
                 });
               },
             ),
-            if (selectedTrip != null) ...<Widget>[
+            const SizedBox(width: 6.0),
+            OdoIconButton(
+              iconAsset: AssetRegistry.mapCanvas,
+              tooltip: _mapVisible ? 'Tutup Peta' : 'Buka Peta',
+              iconColor: _mapVisible ? AppColors.active : AppColors.secondary,
+              onPressed: () => setState(() => _mapVisible = !_mapVisible),
+            ),
+            if (gpxTargetTrip != null) ...<Widget>[
               const SizedBox(width: 6.0),
               OdoIconButton(
                 iconAsset: AssetRegistry.mapGpx,
-                tooltip: 'Ekspor GPX perjalanan terpilih',
+                tooltip: 'Ekspor GPX perjalanan',
                 iconColor: AppColors.info,
-                onPressed: () => _exportSelectedGpx(selectedTrip),
+                onPressed: () => _exportSelectedGpx(gpxTargetTrip),
               ),
             ],
             const SizedBox(width: 6.0),
@@ -294,6 +396,8 @@ class _HistoryTabState extends State<HistoryTab> {
           ),
           const SizedBox(height: AppSpacing.s12),
         ],
+
+        // Baris Filter Tanggal ("Semua" adalah default)
         Row(
           children: <Widget>[
             Expanded(
@@ -304,19 +408,26 @@ class _HistoryTabState extends State<HistoryTab> {
                   _FilterPill(
                     label: 'Semua',
                     selected: _filter == _HistoryFilter.all,
-                    onTap: () => setState(() => _filter = _HistoryFilter.all),
+                    onTap: () => setState(() {
+                      _filter = _HistoryFilter.all;
+                      _selectedTripId = null;
+                    }),
                   ),
                   _FilterPill(
                     label: '7 Hari',
                     selected: _filter == _HistoryFilter.sevenDays,
-                    onTap: () =>
-                        setState(() => _filter = _HistoryFilter.sevenDays),
+                    onTap: () => setState(() {
+                      _filter = _HistoryFilter.sevenDays;
+                      _selectedTripId = null;
+                    }),
                   ),
                   _FilterPill(
                     label: '30 Hari',
                     selected: _filter == _HistoryFilter.thirtyDays,
-                    onTap: () =>
-                        setState(() => _filter = _HistoryFilter.thirtyDays),
+                    onTap: () => setState(() {
+                      _filter = _HistoryFilter.thirtyDays;
+                      _selectedTripId = null;
+                    }),
                   ),
                 ],
               ),
@@ -352,6 +463,37 @@ class _HistoryTabState extends State<HistoryTab> {
           ],
         ),
         const SizedBox(height: AppSpacing.s12),
+
+        // Banner ringkas perlindungan Total Odometer permanen
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s12,
+            vertical: 9.0,
+          ),
+          decoration: AppDecorations.surfaceTile(
+            borderRadius: AppRadius.tileBorder,
+          ),
+          child: Row(
+            children: <Widget>[
+              const OdoSvgIcon(
+                AssetRegistry.genInfo,
+                size: 16.0,
+                color: AppColors.secondary,
+              ),
+              const SizedBox(width: AppSpacing.s8),
+              Expanded(
+                child: Text(
+                  'Total odometer $totalOdoText tersimpan terpisah dan tidak berkurang saat riwayat dihapus.',
+                  style: AppTypography.labelSmall.copyWith(
+                    color: AppColors.secondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s12),
+
         if (visibleTrips.isEmpty)
           Container(
             decoration: AppDecorations.glassPanel(),
@@ -364,96 +506,302 @@ class _HistoryTabState extends State<HistoryTab> {
             ),
           )
         else ...<Widget>[
-          RouteCanvas(
-            points: selectedTrip!.route,
-            height: AppLayout.mapCardHeight,
-            interactive: true,
-            fallbackCenterLon: widget.state.lastLon,
-            fallbackCenterLat: widget.state.lastLat,
-            onExpandFullMap: () => showFullMapSheet(
-              context,
-              state: widget.state,
-              customRoute: selectedTrip!.route,
-              title: selectedTrip.title.isNotEmpty
-                  ? selectedTrip.title
-                  : OdoFormatters.formatTripDate(selectedTrip.startTime),
-              subtitle: OdoFormatters.formatDistance(
-                selectedTrip.distanceMeters,
-                miles: miles,
-                decimals: 2,
+          // Peta Semua Perjalanan (atau Rute Trip Terpilih)
+          if (_mapVisible) ...<Widget>[
+            if (focusedTrip != null && focusedTrip.route.isEmpty)
+              Container(
+                height: 156.0,
+                padding: const EdgeInsets.all(AppSpacing.s16),
+                decoration: AppDecorations.surfaceTile(
+                  fillColor: Map2DColors.navyBackground,
+                  borderRadius: AppRadius.panelBorder,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    const OdoSvgIcon(
+                      AssetRegistry.trackGpsOff,
+                      size: 24.0,
+                      color: AppColors.muted,
+                    ),
+                    const SizedBox(height: 6.0),
+                    Text(
+                      'Rute tidak tersedia',
+                      style: AppTypography.titleMedium.copyWith(
+                        color: AppColors.text,
+                      ),
+                    ),
+                    const SizedBox(height: 2.0),
+                    Text(
+                      'Perjalanan ini tidak memiliki titik koordinat GPS.',
+                      style: AppTypography.labelSmall,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8.0),
+                    InkWell(
+                      onTap: () => setState(() => _selectedTripId = null),
+                      borderRadius: AppRadius.pillBorder,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12.0,
+                          vertical: 5.0,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: AppRadius.pillBorder,
+                        ),
+                        child: Text(
+                          'Kembali ke Semua Rute',
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.text,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              RouteCanvas(
+                points: focusedTrip != null
+                    ? focusedTrip.route
+                    : const <List<double>>[],
+                multiRoutes: focusedTrip == null ? routeEntries : null,
+                selectedRouteId: focusedTrip?.id,
+                onShowAllRoutes: () => setState(() => _selectedTripId = null),
+                height: 214.0,
+                interactive: true,
+                emptyTitle: 'Rute tidak tersedia',
+                emptySubtitle:
+                    'Belum ada koordinat GPS pada filter perjalanan ini.',
+                distanceBadgeText: focusedTrip != null
+                    ? OdoFormatters.formatDistance(
+                        focusedTrip.distanceMeters,
+                        miles: miles,
+                        decimals: 2,
+                      )
+                    : null,
+                fallbackCenterLon: widget.state.lastLon,
+                fallbackCenterLat: widget.state.lastLat,
+                onExpandFullMap: () => showFullMapSheet(
+                  context,
+                  state: widget.state,
+                  customRoute: focusedTrip?.route,
+                  multiRoutes: focusedTrip == null ? routeEntries : null,
+                  title: focusedTrip != null
+                      ? (focusedTrip.title.isNotEmpty
+                          ? focusedTrip.title
+                          : OdoFormatters.formatTripDate(
+                              focusedTrip.startTime,
+                            ))
+                      : 'Semua Rute Perjalanan',
+                  subtitle: focusedTrip != null
+                      ? OdoFormatters.formatDistance(
+                          focusedTrip.distanceMeters,
+                          miles: miles,
+                          decimals: 2,
+                        )
+                      : '${visibleTrips.length} perjalanan • $totalGpsPointsInFilter titik GPS',
+                ),
+              ),
+            const SizedBox(height: AppSpacing.s8),
+
+            // Ringkasan Koordinat Awal/Akhir (Trip Terpilih) atau Ringkasan Gabungan (Semua Rute)
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.s12,
+                vertical: 8.0,
+              ),
+              decoration: AppDecorations.surfaceTile(
+                borderRadius: AppRadius.tileBorder,
+              ),
+              child: focusedTrip == null
+                  ? Row(
+                      children: <Widget>[
+                        const OdoSvgIcon(
+                          AssetRegistry.mapLayers,
+                          size: 15.0,
+                          color: AppColors.active,
+                        ),
+                        const SizedBox(width: 8.0),
+                        Expanded(
+                          child: Text(
+                            'Semua Rute: ${visibleTrips.length} perjalanan ($tripsWithGpsCount rute • $totalGpsPointsInFilter titik GPS)',
+                            style: AppTypography.labelSmall.copyWith(
+                              color: AppColors.text,
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => setState(() => _mapVisible = false),
+                          borderRadius: AppRadius.smallBorder,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6.0,
+                              vertical: 2.0,
+                            ),
+                            child: Text(
+                              'Tutup Peta',
+                              style: AppTypography.labelSmall.copyWith(
+                                color: AppColors.active,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                focusedTrip.route.isNotEmpty
+                                    ? 'Awal: ${_formatCoordPair(focusedTrip.route.first)}  •  Akhir: ${_formatCoordPair(focusedTrip.route.last)} (${focusedTrip.route.length} titik GPS)'
+                                    : 'Rute tidak tersedia (0 titik GPS)',
+                                style: AppTypography.labelSmall.copyWith(
+                                  color: AppColors.secondary,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8.0),
+                            InkWell(
+                              onTap: () =>
+                                  setState(() => _selectedTripId = null),
+                              borderRadius: AppRadius.pillBorder,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9.0,
+                                  vertical: 4.0,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surface2,
+                                  borderRadius: AppRadius.pillBorder,
+                                  border: Border.all(
+                                    color: AppColors.subtleBorder,
+                                  ),
+                                ),
+                                child: Text(
+                                  'Semua Rute',
+                                  style: AppTypography.labelSmall.copyWith(
+                                    color: AppColors.active,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+            const SizedBox(height: AppSpacing.s16),
+          ] else ...<Widget>[
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: () => setState(() => _mapVisible = true),
+                icon: const OdoSvgIcon(
+                  AssetRegistry.mapCanvas,
+                  size: 16.0,
+                  color: AppColors.active,
+                ),
+                label: Text(
+                  'Buka Peta (${visibleTrips.length} perjalanan • $totalGpsPointsInFilter titik GPS)',
+                  style: AppTypography.labelMedium.copyWith(
+                    color: AppColors.text,
+                  ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.s16),
+            const SizedBox(height: AppSpacing.s12),
+          ],
+
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
               const Text('Terbaru', style: AppTypography.titleMedium),
-              Text(
-                'Ketuk untuk pilih peta • Tahan/Ikon untuk detail',
-                style: AppTypography.labelSmall,
+              Flexible(
+                child: Text(
+                  'Ketuk untuk pilih peta • Tahan/Ikon untuk detail',
+                  style: AppTypography.labelSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.s8),
-          Container(
-            decoration: AppDecorations.glassPanel(),
-            child: Column(
-              children: List<Widget>.generate(visibleTrips.length, (int i) {
-                final TripRecord trip = visibleTrips[i];
-                final bool isSelected = trip.id == selectedTrip?.id;
 
-                return Column(
-                  children: <Widget>[
-                    if (i > 0) const Divider(indent: 52.0),
-                    InkWell(
-                      onTap: () {
-                        if (isSelected) {
-                          showTripDetailSheet(context, widget.state, trip);
+          // Daftar Kartu Riwayat dengan ListView.separated (lazy builder)
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: visibleTrips.length,
+            separatorBuilder: (BuildContext context, int index) =>
+                const SizedBox(height: AppSpacing.s8),
+            itemBuilder: (BuildContext context, int i) {
+              final TripRecord trip = visibleTrips[i];
+              final bool isSelected = trip.id == _selectedTripId;
+              final bool hasCoords = trip.route.isNotEmpty;
+
+              final String durationStr = _formatShortDuration(trip.duration);
+              final String avgStr = trip.avgSpeedKmh > 0
+                  ? OdoFormatters.formatSpeed(trip.avgSpeedKmh, miles: miles)
+                  : '—';
+              final String topStr = trip.topSpeedKmh > 0
+                  ? OdoFormatters.formatSpeed(trip.topSpeedKmh, miles: miles)
+                  : '—';
+
+              return Container(
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? AppColors.alpha(AppColors.primary, 0.22)
+                      : AppColors.glassSurface,
+                  borderRadius: AppRadius.panelBorder,
+                  border: Border.all(
+                    color: isSelected
+                        ? AppColors.alpha(AppColors.active, 0.55)
+                        : AppColors.subtleBorder,
+                    width: isSelected ? 1.3 : 1.0,
+                  ),
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: AppRadius.panelBorder,
+                  child: InkWell(
+                    borderRadius: AppRadius.panelBorder,
+                    onTap: () {
+                      setState(() {
+                        if (_selectedTripId == trip.id) {
+                          _selectedTripId = null;
                         } else {
-                          setState(() => _selectedTripId = trip.id);
+                          _selectedTripId = trip.id;
+                          _mapVisible = true;
                         }
-                      },
-                      onLongPress: () =>
-                          showTripDetailSheet(context, widget.state, trip),
-                      borderRadius: i == 0
-                          ? const BorderRadius.vertical(
-                              top: Radius.circular(AppRadius.panel),
-                            )
-                          : (i == visibleTrips.length - 1
-                              ? const BorderRadius.vertical(
-                                  bottom: Radius.circular(AppRadius.panel),
-                                )
-                              : BorderRadius.zero),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: AppLayout.tripRowMinHeight,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.s16,
-                            vertical: AppSpacing.s12,
-                          ),
-                          child: Row(
+                      });
+                    },
+                    onLongPress: () =>
+                        showTripDetailSheet(context, widget.state, trip),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.s12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: <Widget>[
-                              Container(
-                                width: 32.0,
-                                height: 32.0,
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? AppColors.alpha(AppColors.active, 0.18)
-                                      : AppColors.surface2,
-                                  borderRadius: AppRadius.smallBorder,
-                                ),
-                                child: Center(
-                                  child: OdoSvgIcon(
-                                    AssetRegistry.trackRoute,
-                                    size: 18.0,
-                                    color: isSelected
-                                        ? AppColors.active
-                                        : AppColors.secondary,
-                                  ),
-                                ),
+                              // Thumbnail Rute Asli 60x60 di kiri (CustomPainter + RepaintBoundary)
+                              TripRouteThumbnail(
+                                route: trip.route,
+                                size: 60.0,
+                                selected: isSelected,
+                                cacheKey: 'thumb_${trip.id}',
                               ),
                               const SizedBox(width: AppSpacing.s12),
                               Expanded(
@@ -466,7 +814,9 @@ class _HistoryTabState extends State<HistoryTab> {
                                           : OdoFormatters.formatTripDate(
                                               trip.startTime,
                                             ),
-                                      style: AppTypography.titleMedium,
+                                      style: AppTypography.titleMedium.copyWith(
+                                        fontSize: 15.5,
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -476,34 +826,141 @@ class _HistoryTabState extends State<HistoryTab> {
                                         trip.startTime,
                                         trip.endTime,
                                       ),
-                                      style: AppTypography.labelSmall,
+                                      style: AppTypography.labelSmall.copyWith(
+                                        color: AppColors.secondary,
+                                      ),
                                     ),
+                                    if (!hasCoords) ...<Widget>[
+                                      const SizedBox(height: 3.0),
+                                      Text(
+                                        'Rute tidak tersedia',
+                                        style:
+                                            AppTypography.labelSmall.copyWith(
+                                          fontSize: 10.5,
+                                          color: AppColors.warning,
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
                               const SizedBox(width: AppSpacing.s8),
-                              Text(
-                                OdoFormatters.formatDistance(
-                                  trip.distanceMeters,
-                                  miles: miles,
-                                  decimals: 2,
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: <Widget>[
+                                  Text(
+                                    OdoFormatters.formatDistance(
+                                      trip.distanceMeters,
+                                      miles: miles,
+                                      decimals: 2,
+                                    ),
+                                    style: AppTypography.numericMedium.copyWith(
+                                      fontSize: 16.0,
+                                      color: AppColors.active,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2.0),
+                                  InkWell(
+                                    onTap: () => _confirmDeleteTrip(trip),
+                                    borderRadius: AppRadius.smallBorder,
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(4.0),
+                                      child: OdoSvgIcon(
+                                        AssetRegistry.genDelete,
+                                        size: 14.0,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.s8),
+                          const Divider(height: 1.0),
+                          const SizedBox(height: AppSpacing.s8),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text.rich(
+                                  TextSpan(
+                                    style: AppTypography.labelSmall.copyWith(
+                                      color: AppColors.secondary,
+                                    ),
+                                    children: <InlineSpan>[
+                                      const TextSpan(text: 'Durasi '),
+                                      TextSpan(
+                                        text: durationStr,
+                                        style: const TextStyle(
+                                          color: AppColors.text,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const TextSpan(text: '  •  Rata-rata '),
+                                      TextSpan(
+                                        text: avgStr,
+                                        style: const TextStyle(
+                                          color: AppColors.text,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const TextSpan(text: '  •  Maksimal '),
+                                      TextSpan(
+                                        text: topStr,
+                                        style: const TextStyle(
+                                          color: AppColors.text,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                style: AppTypography.numericMedium.copyWith(
-                                  fontSize: 15.0,
-                                  color: isSelected
-                                      ? AppColors.active
-                                      : AppColors.text,
+                              ),
+                              const SizedBox(width: AppSpacing.s8),
+                              InkWell(
+                                onTap: () => showTripDetailSheet(
+                                  context,
+                                  widget.state,
+                                  trip,
+                                ),
+                                borderRadius: AppRadius.smallBorder,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6.0,
+                                    vertical: 3.0,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Text(
+                                        'Detail',
+                                        style:
+                                            AppTypography.labelSmall.copyWith(
+                                          color: AppColors.active,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2.0),
+                                      const OdoSvgIcon(
+                                        AssetRegistry.genChevron,
+                                        size: 13.0,
+                                        color: AppColors.active,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
+                        ],
                       ),
                     ),
-                  ],
-                );
-              }),
-            ),
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ],

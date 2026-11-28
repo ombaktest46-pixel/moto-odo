@@ -143,12 +143,18 @@ class _TripDetailSheetState extends State<TripDetailSheet> {
   }
 
   Future<void> _deleteTrip() async {
+    final String odoPreserveStr = OdoFormatters.formatDistanceKm(
+      widget.state.totalKm,
+      miles: widget.state.settings.useMiles,
+      decimals: 1,
+    );
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: const Text('Hapus Perjalanan?'),
-        content: const Text(
-          'Riwayat perjalanan ini beserta rekaman rutenya akan dihapus permanen.',
+        content: Text(
+          'Riwayat perjalanan ini beserta rekaman rutenya akan dihapus permanen. '
+          'Total odometer ($odoPreserveStr) tetap tersimpan terpisah dan tidak berkurang.',
         ),
         actions: <Widget>[
           TextButton(
@@ -174,10 +180,15 @@ class _TripDetailSheetState extends State<TripDetailSheet> {
     }
   }
 
+  String _formatCoord(List<double> pt) {
+    if (pt.length < 2) return '—';
+    return '${pt[1].toStringAsFixed(5)}, ${pt[0].toStringAsFixed(5)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool miles = widget.state.settings.useMiles;
-    final bool hasRoute = _trip.route.length >= 2;
+    final bool hasRoute = _trip.route.isNotEmpty;
     final String resolvedTitle = _trip.title.isEmpty
         ? OdoFormatters.formatTripDate(_trip.startTime)
         : _trip.title;
@@ -242,17 +253,47 @@ class _TripDetailSheetState extends State<TripDetailSheet> {
               points: _trip.route,
               height: _expandedMap ? 284.0 : 196.0,
               interactive: true,
+              emptyTitle: 'Rute tidak tersedia',
+              emptySubtitle:
+                  'Perjalanan ini dicatat tanpa titik koordinat GPS.',
+              distanceBadgeText: hasRoute
+                  ? OdoFormatters.formatDistance(
+                      _trip.distanceMeters,
+                      miles: miles,
+                      decimals: 2,
+                    )
+                  : null,
               activeProgressFraction: _replayProgress,
-              onExpandFullMap: () => showFullMapSheet(
-                context,
-                state: widget.state,
-                customRoute: _trip.route,
-                title: resolvedTitle,
-                subtitle:
-                    '${OdoFormatters.formatDistance(_trip.distanceMeters, miles: miles, decimals: 2)} • ${OdoFormatters.formatDurationClock(_trip.duration)}',
-              ),
+              onExpandFullMap: hasRoute
+                  ? () => showFullMapSheet(
+                        context,
+                        state: widget.state,
+                        customRoute: _trip.route,
+                        title: resolvedTitle,
+                        subtitle:
+                            '${OdoFormatters.formatDistance(_trip.distanceMeters, miles: miles, decimals: 2)} • ${OdoFormatters.formatDurationClock(_trip.duration)}',
+                      )
+                  : null,
             ),
             if (hasRoute) ...<Widget>[
+              const SizedBox(height: AppSpacing.s8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.s12,
+                  vertical: 6.0,
+                ),
+                decoration: AppDecorations.surfaceTile(
+                  borderRadius: AppRadius.tileBorder,
+                ),
+                child: Text(
+                  'Awal: ${_formatCoord(_trip.route.first)}  •  Akhir: ${_formatCoord(_trip.route.last)} (${_trip.route.length} titik GPS)',
+                  style: AppTypography.labelSmall.copyWith(
+                    color: AppColors.secondary,
+                  ),
+                ),
+              ),
+            ],
+            if (_trip.route.length >= 2) ...<Widget>[
               const SizedBox(height: AppSpacing.s8),
               Container(
                 padding: const EdgeInsets.symmetric(

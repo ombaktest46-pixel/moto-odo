@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/odo_widget_large_desc"
-    android:initialLayout="@layout/odo_widget_large"
+    android:initialLayout="@layout/widget_moto_odo_4x2"
     android:maxResizeHeight="260dp"
     android:maxResizeWidth="520dp"
     android:minHeight="110dp"
@@ -9,7 +9,7 @@
     android:minResizeWidth="220dp"
     android:minWidth="250dp"
     android:previewImage="@drawable/odo_widget_large_preview"
-    android:previewLayout="@layout/odo_widget_large"
+    android:previewLayout="@layout/widget_moto_odo_4x2"
     android:resizeMode="horizontal|vertical"
     android:targetCellHeight="2"
     android:targetCellWidth="4"

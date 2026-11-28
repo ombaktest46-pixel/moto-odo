@@ -28,7 +28,7 @@
                 android:resource="@xml/odo_widget_small_info"/>
         </receiver>
         <receiver
-            android:name=".OdoWidgetLargeProvider"
+            android:name=".MotoOdoWidgetProvider"
             android:label="@string/odo_widget_large_label"
             android:exported="true">
             <intent-filter>
@@ -41,7 +41,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/odo_widget_large_info"/>
+                android:resource="@xml/moto_odo_widget_info"/>
         </receiver>
         <meta-data android:name="flutterEmbedding" android:value="2"/>
     </application>

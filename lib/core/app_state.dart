@@ -637,6 +637,7 @@ class AppState extends ChangeNotifier {
   bool _busy = false;
   int _selectedTab = 0;
   bool _pendingOpenMaintenanceSheet = false;
+  String? _pendingWidgetTripId;
   String? _bannerError;
 
   double _totalMeters = 0.0;
@@ -668,6 +669,7 @@ class AppState extends ChangeNotifier {
   bool get busy => _busy;
   int get selectedTab => _selectedTab;
   bool get pendingOpenMaintenanceSheet => _pendingOpenMaintenanceSheet;
+  String? get pendingWidgetTripId => _pendingWidgetTripId;
   String? get bannerError => _bannerError;
 
   double get totalMeters => _totalMeters;
@@ -743,14 +745,53 @@ class AppState extends ChangeNotifier {
     return ordered;
   }
 
-  List<List<double>> get latestSparklineRoute {
-    if (_isRunning && _activeRoute.length >= 2) {
-      return _activeRoute;
+  /// Tepat 3 item perawatan (Oli | Rem | Servis) untuk Kartu Widget 4×2
+  List<MaintenanceItem> get widgetSummaryMaintenanceTiles {
+    const List<String> targetIds = <String>['oil', 'brake', 'service'];
+    final List<MaintenanceItem> ordered = <MaintenanceItem>[];
+    for (final String id in targetIds) {
+      for (final MaintenanceItem item in _maintenance) {
+        if (item.id == id) {
+          ordered.add(item);
+          break;
+        }
+      }
     }
+    return ordered;
+  }
+
+  /// Perjalanan terbaru yang memiliki koordinat GPS valid (>= 2 titik atau >= 1 titik)
+  TripRecord? get latestTripWithValidRoute {
     for (final TripRecord trip in _trips) {
       if (trip.route.length >= 2) {
-        return trip.route;
+        return trip;
       }
+    }
+    for (final TripRecord trip in _trips) {
+      if (trip.route.isNotEmpty) {
+        return trip;
+      }
+    }
+    return null;
+  }
+
+  /// Bernilai true jika perjalanan paling baru (index 0) tidak punya rute,
+  /// sehingga peta menampilkan rute dari perjalanan sebelumnya ("Rute terakhir tersedia").
+  bool get isLatestRouteFromOlderTrip {
+    if (_isRunning && _activeRoute.isNotEmpty) return false;
+    if (_trips.isEmpty) return false;
+    final TripRecord? validTrip = latestTripWithValidRoute;
+    if (validTrip == null) return false;
+    return _trips.first.id != validTrip.id;
+  }
+
+  List<List<double>> get latestSparklineRoute {
+    if (_isRunning && _activeRoute.isNotEmpty) {
+      return _activeRoute;
+    }
+    final TripRecord? validTrip = latestTripWithValidRoute;
+    if (validTrip != null) {
+      return validTrip.route;
     }
     return const <List<double>>[];
   }
@@ -874,8 +915,19 @@ class AppState extends ChangeNotifier {
     await syncWidgetState();
   }
 
+  Future<void> onAppPaused() async {
+    if (!_initialized) return;
+    await syncWidgetState();
+  }
+
   void consumePendingMaintenanceSheet() {
     _pendingOpenMaintenanceSheet = false;
+  }
+
+  String? consumePendingWidgetTripId() {
+    final String? id = _pendingWidgetTripId;
+    _pendingWidgetTripId = null;
+    return id;
   }
 
   Future<void> syncWidgetState() async {
@@ -895,12 +947,34 @@ class AppState extends ChangeNotifier {
 
   void _applyWidgetNavTarget(String rawTarget) {
     final String target = rawTarget.trim().toLowerCase();
+    if (target.startsWith('trip:')) {
+      final String requestedId = rawTarget.trim().substring(5);
+      final TripRecord? found = _trips
+          .cast<TripRecord?>()
+          .firstWhere((TripRecord? t) => t?.id == requestedId, orElse: () => null);
+      if (found != null) {
+        _selectedTab = 1;
+        _pendingWidgetTripId = found.id;
+      } else {
+        _selectedTab = 1;
+      }
+      return;
+    }
+
     switch (target) {
       case 'dashboard':
         _selectedTab = 0;
         break;
       case 'history':
         _selectedTab = 1;
+        break;
+      case 'latest_trip':
+        final TripRecord? latest = latestTripWithValidRoute ??
+            (_trips.isNotEmpty ? _trips.first : null);
+        _selectedTab = 1;
+        if (latest != null) {
+          _pendingWidgetTripId = latest.id;
+        }
         break;
       case 'maintenance':
         _selectedTab = 0;

@@ -6,6 +6,8 @@ import 'package:moto_odo/core/app_state.dart';
 import 'package:moto_odo/core/asset_registry.dart';
 import 'package:moto_odo/core/dark_map_engine.dart';
 import 'package:moto_odo/core/formatters.dart';
+import 'package:moto_odo/screens/dashboard_tab.dart';
+import 'package:moto_odo/screens/history_tab.dart';
 import 'package:moto_odo/theme/app_theme.dart';
 import 'package:moto_odo/widgets/animations/fuel_level_anim.dart';
 import 'package:moto_odo/widgets/animations/odometer_roll_anim.dart';
@@ -16,9 +18,11 @@ import 'package:moto_odo/widgets/animations/speed_gauge_anim.dart';
 import 'package:moto_odo/widgets/animations/splash_logo_sequence.dart';
 import 'package:moto_odo/widgets/animations/splash_reveal.dart';
 import 'package:moto_odo/widgets/animations/tracking_indicator.dart';
+import 'package:moto_odo/widgets/moto_odo_gta_widget_card.dart';
 import 'package:moto_odo/widgets/odo_bottom_nav.dart';
 import 'package:moto_odo/widgets/odo_illustration_header.dart';
 import 'package:moto_odo/widgets/route_canvas.dart';
+import 'package:moto_odo/widgets/trip_route_thumbnail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -185,7 +189,7 @@ void main() {
     });
   });
 
-  group('Phase 5 Home Screen Widget synchronization', () {
+  group('Phase 5 Home Screen Widget synchronization & Data Protection', () {
     const MethodChannel channel = MethodChannel('com.motoodo.app/telemetry');
 
     tearDown(() {
@@ -193,16 +197,41 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
-    test('syncs odometer, settings, maintenance JSON, and widget deep-links', () async {
+    test('syncs odometer, preserves permanent odometer when deleting history, and validates backup v2', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
       final List<MethodCall> recordedCalls = <MethodCall>[];
       Map<String, dynamic> mockSnapshot = <String, dynamic>{
-        'total': 510300.0,
-        'tripA': 12400.0,
+        'total': 514900.0,
+        'tripA': 262900.0,
         'tripB': 64400.0,
-        'history': '[]',
+        'history': jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'trip_1',
+            'start': 1700000000000,
+            'end': 1700000780000,
+            'distance': 4540.0,
+            'top': 48.7,
+            'average': 20.9,
+            'route': <List<double>>[
+              <double>[106.8200, -6.1800],
+              <double>[106.8240, -6.1770],
+            ],
+          },
+          <String, dynamic>{
+            'id': 'trip_2',
+            'start': 1700010000000,
+            'end': 1700010720000,
+            'distance': 5110.0,
+            'top': 56.3,
+            'average': 25.6,
+            'route': <List<double>>[
+              <double>[106.8300, -6.1700],
+              <double>[106.8350, -6.1650],
+            ],
+          },
+        ]),
         'activeRoute': '[]',
         'running': false,
         'paused': false,
@@ -224,45 +253,50 @@ void main() {
 
       final AppState appState = AppState();
       await appState.refreshNativeSnapshot();
-      expect(appState.totalKm, closeTo(510.3, 1e-3));
-      expect(appState.selectedTab, 1);
-      expect(appState.settings.autoTracking, isFalse);
+      expect(appState.totalKm, closeTo(514.9, 1e-3));
+      expect(appState.trips.length, 2);
 
-      await appState.markMaintenanceServiced('oil', customOdometerKm: 500.0);
-      final MethodCall syncCall = recordedCalls.lastWhere(
-        (MethodCall c) => c.method == 'syncWidget',
-      );
-      final Map<dynamic, dynamic> syncArgs =
-          syncCall.arguments as Map<dynamic, dynamic>;
-      expect(syncArgs['autoTracking'], isFalse);
-      expect(syncArgs['useMiles'], isFalse);
-      final List<dynamic> maintPayload =
-          jsonDecode(syncArgs['maintenance'] as String) as List<dynamic>;
-      expect(maintPayload.length, 4);
+      // Menghapus riwayat perjalanan TIDAK boleh mengurangi total odometer permanen
+      await appState.deleteTrip('trip_1');
+      expect(appState.trips.length, 1);
+      expect(appState.totalKm, closeTo(514.9, 1e-3));
 
+      // Verifikasi kompatibilitas ekspor & validasi Backup JSON schemaVersion 2
+      final String backupJson = appState.buildBackupJson();
+      final BackupValidationResult validation =
+          AppState.validateBackupJson(backupJson);
+      expect(validation.isValid, isTrue);
+      expect(validation.payload!.totalOdometerMeters, closeTo(514900.0, 1.0));
+      expect(validation.payload!.trips.length, 1);
+
+      // Verifikasi deep-link widget ke trip tertentu
       mockSnapshot = <String, dynamic>{
-        'total': 512000.0,
-        'tripA': 14100.0,
-        'tripB': 66100.0,
-        'history': '[]',
+        'total': 514900.0,
+        'tripA': 262900.0,
+        'tripB': 64400.0,
+        'history': mockSnapshot['history'],
         'activeRoute': '[]',
-        'running': true,
-        'paused': true,
-        'navTarget': 'maintenance',
+        'running': false,
+        'paused': false,
+        'navTarget': 'trip:trip_2',
       };
       await appState.refreshNativeSnapshot();
-      expect(appState.selectedTab, 0);
-      expect(appState.pendingOpenMaintenanceSheet, isTrue);
-      expect(appState.isRunning, isTrue);
-      expect(appState.isPaused, isTrue);
-      appState.consumePendingMaintenanceSheet();
-      expect(appState.pendingOpenMaintenanceSheet, isFalse);
+      expect(appState.selectedTab, 1);
+      expect(appState.consumePendingWidgetTripId(), 'trip_2');
+
+      // Verifikasi hanya 3 item (oil, brake, service) pada widgetSummaryMaintenanceTiles
+      expect(
+        appState.widgetSummaryMaintenanceTiles
+            .map((MaintenanceItem e) => e.id)
+            .toList(),
+        <String>['oil', 'brake', 'service'],
+      );
       appState.dispose();
     });
   });
 
-  group('Phase 6 Custom Minimalist Dark Map Engine', () {
-    test('Web Mercator projection, inverse, and Ramer-Douglas-Peucker simplification', () {
+  group('Phase 6 2D Navy Map Engine, All Trips History Map, & 4x2 Widget Card', () {
+    test('Web Mercator projection, multi-route bounds, start arrow angle, and maintenance color ratio', () {
       const double lon = 106.827153;
       const double lat = -6.175392;
       final double nx = DarkMapViewport.lonToNormX(lon);
@@ -270,44 +304,91 @@ void main() {
       expect(DarkMapViewport.normXToLon(nx), closeTo(lon, 1e-5));
       expect(DarkMapViewport.normYToLat(ny), closeTo(lat, 1e-5));
 
-      final List<Offset> collinear = <Offset>[
-        const Offset(0, 0),
-        const Offset(10, 0.1),
-        const Offset(20, -0.1),
-        const Offset(30, 0),
-        const Offset(30, 40),
-      ];
-      final List<Offset> simplified =
-          RouteGeometrySimplifier.simplifyScreenPoints(
-        collinear,
-        epsilonPx: 1.0,
+      final DarkMapViewport multiVp = DarkMapViewport.fitMultiRoutes(
+        routes: const <List<List<double>>>[
+          <List<double>>[
+            <double>[106.80, -6.20],
+            <double>[106.82, -6.18],
+          ],
+          <List<double>>[
+            <double>[106.85, -6.15],
+            <double>[106.88, -6.12],
+          ],
+        ],
+        canvasSize: const Size(320, 200),
       );
-      expect(simplified.length, 3);
-      expect(simplified.first, const Offset(0, 0));
-      expect(simplified.last, const Offset(30, 40));
+      expect(multiVp.centerLon, closeTo(106.84, 0.01));
+      expect(multiVp.centerLat, closeTo(-6.16, 0.01));
+
+      // Verifikasi warna maintenance berdasarkan remainingRatio (>30% hijau, 10-30% amber, <10% merah)
+      const MaintenanceItem sampleOil = MaintenanceItem(
+        id: 'oil',
+        name: 'Oli Mesin',
+        shortLabel: 'Oli',
+        iconAsset: AssetRegistry.maintOil,
+        accentColorHex: 0xFF49CDA5,
+        intervalKm: 1000.0,
+        lastServiceKm: 0.0,
+      );
+      expect(
+        MotoOdoGtaWidgetCard.maintenanceStatusColor(sampleOil, 500.0),
+        AppColors.active, // 50% tersisa -> Hijau
+      );
+      expect(
+        MotoOdoGtaWidgetCard.maintenanceStatusColor(sampleOil, 700.0),
+        AppColors.warning, // 30% tersisa (batas) -> Amber
+      );
+      expect(
+        MotoOdoGtaWidgetCard.maintenanceStatusColor(sampleOil, 900.0),
+        AppColors.warning, // 10% tersisa (batas) -> Amber
+      );
+      expect(
+        MotoOdoGtaWidgetCard.maintenanceStatusColor(sampleOil, 950.0),
+        AppColors.danger, // 5% tersisa -> Merah
+      );
     });
 
-    testWidgets('RouteCanvas renders 4 minimalist dark map modes interactively', (
+    testWidgets('RouteCanvas renders Night / Day / Rute Offline modes and Semua Rute button', (
       WidgetTester tester,
     ) async {
       DarkMapTileProvider.instance.setNetworkDisabledForTests(true);
-      const List<List<double>> sampleRoute = <List<double>>[
-        <double>[106.8200, -6.1800],
-        <double>[106.8240, -6.1770],
-        <double>[106.8271, -6.1753],
-        <double>[106.8310, -6.1720],
+      const List<MapRouteEntry> multiEntries = <MapRouteEntry>[
+        MapRouteEntry(
+          id: 't1',
+          points: <List<double>>[
+            <double>[106.8200, -6.1800],
+            <double>[106.8240, -6.1770],
+          ],
+        ),
+        MapRouteEntry(
+          id: 't2',
+          points: <List<double>>[
+            <double>[106.8310, -6.1720],
+            <double>[106.8360, -6.1680],
+          ],
+        ),
       ];
 
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme,
-          home: const Scaffold(
-            body: RouteCanvas(
-              points: sampleRoute,
-              height: 220.0,
-              interactive: true,
-              headingDeg: 45.0,
-              activeProgressFraction: 0.5,
+          home: Scaffold(
+            body: Column(
+              children: const <Widget>[
+                RouteCanvas(
+                  points: <List<double>>[],
+                  multiRoutes: multiEntries,
+                  height: 210.0,
+                  interactive: true,
+                  distanceBadgeText: '9,65 km',
+                ),
+                TripRouteThumbnail(
+                  route: <List<double>>[
+                    <double>[106.8200, -6.1800],
+                    <double>[106.8240, -6.1770],
+                  ],
+                ),
+              ],
             ),
           ),
         ),
@@ -319,17 +400,105 @@ void main() {
         DarkMapTileProvider.osmTileUrlTemplate,
         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       );
-      expect(find.textContaining('Gelap Minimalis'), findsOneWidget);
+      expect(find.text('Semua Rute'), findsOneWidget);
       expect(find.text('© OpenStreetMap'), findsOneWidget);
-      await tester.tap(find.byTooltip('Ganti mode peta gelap'));
+
+      await tester.tap(find.text('Day'));
       await tester.pump();
-      expect(find.textContaining('Heatmap Kecepatan'), findsOneWidget);
-      await tester.tap(find.byTooltip('Ganti mode peta gelap'));
+      expect(find.textContaining('Day • Z'), findsOneWidget);
+
+      await tester.tap(find.text('Offline'));
       await tester.pump();
-      expect(find.textContaining('AMOLED Pekat'), findsOneWidget);
-      await tester.tap(find.byTooltip('Ganti mode peta gelap'));
-      await tester.pump();
-      expect(find.textContaining('Kanvas Offline'), findsOneWidget);
+      expect(find.text('Rute Offline'), findsOneWidget);
+    });
+
+    testWidgets('Dashboard bottom MotoOdoGtaWidgetCard and HistoryTab All Trips Map render without overflow', (
+      WidgetTester tester,
+    ) async {
+      DarkMapTileProvider.instance.setNetworkDisabledForTests(true);
+      const MethodChannel channel = MethodChannel('com.motoodo.app/telemetry');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'snapshot') {
+          return <String, dynamic>{
+            'total': 514900.0,
+            'tripA': 262900.0,
+            'tripB': 12000.0,
+            'history': jsonEncode(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'trip_a',
+                'start': DateTime.now()
+                    .subtract(const Duration(hours: 2))
+                    .millisecondsSinceEpoch,
+                'end': DateTime.now()
+                    .subtract(const Duration(hours: 1, minutes: 47))
+                    .millisecondsSinceEpoch,
+                'distance': 4540.0,
+                'top': 48.7,
+                'average': 20.9,
+                'route': <List<double>>[
+                  <double>[106.8200, -6.1800],
+                  <double>[106.8240, -6.1770],
+                ],
+              },
+              <String, dynamic>{
+                'id': 'trip_b_no_gps',
+                'start': DateTime.now()
+                    .subtract(const Duration(hours: 5))
+                    .millisecondsSinceEpoch,
+                'end': DateTime.now()
+                    .subtract(const Duration(hours: 4, minutes: 48))
+                    .millisecondsSinceEpoch,
+                'distance': 5110.0,
+                'top': 56.3,
+                'average': 25.6,
+                'route': <List<double>>[],
+              },
+            ]),
+            'activeRoute': '[]',
+            'running': false,
+            'paused': false,
+          };
+        }
+        return null;
+      });
+
+      final AppState state = AppState();
+      await state.refreshNativeSnapshot();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: DashboardTab(state: state),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MotoOdoGtaWidgetCard), findsOneWidget);
+      expect(find.textContaining('Trip A'), findsWidgets);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: HistoryTab(state: state),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('tersimpan terpisah dan tidak berkurang'),
+        findsOneWidget,
+      );
+      expect(find.text('Semua Rute'), findsOneWidget);
+      expect(find.text('Rute tidak tersedia'), findsOneWidget);
+
+      state.dispose();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
     });
   });
 }

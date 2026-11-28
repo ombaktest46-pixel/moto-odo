@@ -24,7 +24,6 @@ import android.util.LruCache
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.DrawableCompat
 import com.google.android.gms.location.LocationServices
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,16 +33,14 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.PI
-import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
-import kotlin.math.tan
 
 enum class WidgetMaintUrgency {
     SAFE,
@@ -58,8 +55,15 @@ data class WidgetMaintEntry(
     val urgency: WidgetMaintUrgency
 )
 
+data class WidgetRouteSelection(
+    val tripId: String?,
+    val distanceMeters: Double,
+    val points: List<Pair<Double, Double>>
+)
+
 data class WidgetStateSnapshot(
     val totalMeters: Double,
+    val tripAMeters: Double,
     val useMiles: Boolean,
     val highContrast: Boolean,
     val autoTracking: Boolean,
@@ -69,6 +73,8 @@ data class WidgetStateSnapshot(
     val bikeName: String,
     val maintenance: Map<String, WidgetMaintEntry>,
     val routePoints: List<Pair<Double, Double>>,
+    val routeDistanceMeters: Double,
+    val displayedTripId: String?,
     val lastLon: Double?,
     val lastLat: Double?,
     val mapZoomBias: Int
@@ -84,31 +90,36 @@ object OdoWidgetUpdater {
     const val EXTRA_NAV_TARGET = "odo_nav_target"
     const val NAV_DASHBOARD = "dashboard"
     const val NAV_HISTORY = "history"
+    const val NAV_LATEST_TRIP = "latest_trip"
     const val NAV_MAINTENANCE = "maintenance"
     const val NAV_START_TRACKING = "start_tracking"
 
     private val COLOR_ACTIVE = 0xFF49CDA5.toInt()
-    private val COLOR_BACKGROUND = 0xFF0B1112.toInt()
-    private val COLOR_GRID = 0xFF1E3234.toInt()
-    private val COLOR_INFO = 0xFF4C9EFF.toInt()
+    private val COLOR_NAVY_BG = 0xFF101622.toInt()
+    private val COLOR_NAVY_GRID = 0xFF1E293D.toInt()
+    private val COLOR_PINK_OUTER = 0x55FF1E90.toInt()
+    private val COLOR_PINK_MID = 0xAAFF3FA4.toInt()
+    private val COLOR_PINK_CORE = 0xFFFF75C3.toInt()
+    private val COLOR_PINK_DOT = 0xFFFF4FA8.toInt()
+    private val COLOR_START_DARK = 0xFF0A0E14.toInt()
     private val COLOR_TEXT = 0xFFF1F5F4.toInt()
     private val COLOR_SECONDARY = 0xFFB2C2BE.toInt()
     private val COLOR_MUTED = 0xFF708781.toInt()
     private val COLOR_WARNING = 0xFFE6A23C.toInt()
+    private val COLOR_DANGER = 0xFFEF5350.toInt()
     private const val COLOR_BORDER = 0x1AF1F5F4
     private const val COLOR_BORDER_HC = 0x3DF1F5F4
 
     private val tileExecutor = Executors.newSingleThreadExecutor()
     private val memoryTileCache = LruCache<String, Bitmap>(48)
 
-    // Matriks warna Dark-Mode (Invert + Desaturate + Obsidian Charcoal LUT)
-    // Mengubah ubin standar OpenStreetMap menjadi peta gelap minimalis (#0B1112) tanpa API key
+    // Matriks warna Dark-Mode Navy/Slate Matte (#101622) untuk ubin OpenStreetMap tanpa API key
     private val obsidianTileColorFilter = ColorMatrixColorFilter(
         ColorMatrix(
             floatArrayOf(
-                -0.2126f, -0.7152f, -0.0722f, 0.0f, 215.0f,
-                -0.2250f, -0.7400f, -0.0850f, 0.0f, 232.0f,
-                -0.2400f, -0.7700f, -0.0950f, 0.0f, 244.0f,
+                -0.2000f, -0.6800f, -0.0700f, 0.0f, 212.0f,
+                -0.2150f, -0.7100f, -0.0750f, 0.0f, 224.0f,
+                -0.2350f, -0.7500f, -0.0850f, 0.0f, 244.0f,
                  0.0000f,  0.0000f,  0.0000f, 1.0f,   0.0f
             )
         )
@@ -120,6 +131,18 @@ object OdoWidgetUpdater {
         Triple("wheel", "Ban Motor", 12000.0),
         Triple("service", "Servis Berkala", 4000.0)
     )
+
+    private fun resolveAllLargeWidgetIds(
+        context: Context,
+        manager: AppWidgetManager
+    ): IntArray {
+        val ids = LinkedHashSet<Int>()
+        val motoComp = ComponentName(context, MotoOdoWidgetProvider::class.java)
+        manager.getAppWidgetIds(motoComp)?.forEach { ids.add(it) }
+        val legacyComp = ComponentName(context, OdoWidgetLargeProvider::class.java)
+        manager.getAppWidgetIds(legacyComp)?.forEach { ids.add(it) }
+        return ids.toIntArray()
+    }
 
     fun updateAllWidgets(
         context: Context,
@@ -138,9 +161,8 @@ object OdoWidgetUpdater {
             }
         }
 
-        val largeComponent = ComponentName(appContext, OdoWidgetLargeProvider::class.java)
-        val largeIds = manager.getAppWidgetIds(largeComponent)
-        if (largeIds != null && largeIds.isNotEmpty()) {
+        val largeIds = resolveAllLargeWidgetIds(appContext, manager)
+        if (largeIds.isNotEmpty()) {
             updateLargeWidgets(appContext, manager, largeIds, pendingResult)
         } else {
             pendingResult?.finish()
@@ -166,7 +188,6 @@ object OdoWidgetUpdater {
         pendingResult: BroadcastReceiver.PendingResult? = null
     ) {
         val appContext = context.applicationContext
-        // Render instan dari cache memori/disk terlebih dahulu agar responsif
         val initialSnapshot = readSnapshot(appContext)
         for (widgetId in appWidgetIds) {
             val options = manager.getAppWidgetOptions(widgetId)
@@ -176,7 +197,6 @@ object OdoWidgetUpdater {
             )
         }
 
-        // Ambil lokasi terakhir dari FusedLocationProvider (bila belum ada) & unduh tile peta gelap di background
         ensureLastKnownLocationThenRefresh(appContext) {
             tileExecutor.execute {
                 try {
@@ -396,6 +416,7 @@ object OdoWidgetUpdater {
     fun readSnapshot(context: Context): WidgetStateSnapshot {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val totalMeters = prefs.getFloat("total", 0f).toDouble().coerceAtLeast(0.0)
+        val tripAMeters = prefs.getFloat("tripA", 0f).toDouble().coerceAtLeast(0.0)
         val useMiles = prefs.getBoolean("useMiles", false)
         val highContrast = prefs.getBoolean("highContrast", false)
         val autoTracking = prefs.getBoolean("autoTracking", true)
@@ -412,7 +433,8 @@ object OdoWidgetUpdater {
 
         val odoKm = totalMeters / 1000.0
         val maintMap = parseMaintenance(prefs.getString("widgetMaintenance", null), odoKm)
-        val routePoints = resolveBestRoute(prefs, isRunning)
+        val routeSelection = resolveBestRouteSelection(prefs, isRunning)
+        val routePoints = routeSelection.points
 
         val lastLon: Double? = if (prefs.contains("lastLon")) {
             prefs.getFloat("lastLon", 106.82715f).toDouble().takeIf { it.isFinite() }
@@ -428,6 +450,7 @@ object OdoWidgetUpdater {
 
         return WidgetStateSnapshot(
             totalMeters = totalMeters,
+            tripAMeters = tripAMeters,
             useMiles = useMiles,
             highContrast = highContrast,
             autoTracking = autoTracking,
@@ -437,6 +460,8 @@ object OdoWidgetUpdater {
             bikeName = bikeName,
             maintenance = maintMap,
             routePoints = routePoints,
+            routeDistanceMeters = routeSelection.distanceMeters,
+            displayedTripId = routeSelection.tripId,
             lastLon = lastLon,
             lastLat = lastLat,
             mapZoomBias = mapZoomBias
@@ -489,6 +514,14 @@ object OdoWidgetUpdater {
         return result
     }
 
+    /**
+     * Aturan rasio sisa km perawatan:
+     * remainingKm = intervalKm - (totalKm - lastServiceKm)
+     * remainingRatio = remainingKm / intervalKm
+     * - Hijau (SAFE): > 30%
+     * - Amber (DUE_SOON): 10% - 30% (termasuk batasnya)
+     * - Merah (OVERDUE): < 10% atau lewat interval
+     */
     private fun computeUrgency(
         enabled: Boolean,
         intervalKm: Double,
@@ -496,22 +529,30 @@ object OdoWidgetUpdater {
         currentOdoKm: Double
     ): WidgetMaintUrgency {
         if (!enabled) return WidgetMaintUrgency.DISABLED
-        if (!intervalKm.isFinite() || intervalKm <= 0.0) return WidgetMaintUrgency.SAFE
+        if (!intervalKm.isFinite() || intervalKm <= 0.0) return WidgetMaintUrgency.DISABLED
         val safeLast = if (lastServiceKm.isFinite() && lastServiceKm >= 0.0) lastServiceKm else 0.0
         val used = max(0.0, currentOdoKm - safeLast)
         val remaining = intervalKm - used
-        if (remaining <= 0.0) return WidgetMaintUrgency.OVERDUE
-        if (remaining <= min(300.0, intervalKm * 0.20)) return WidgetMaintUrgency.DUE_SOON
+        val ratio = remaining / intervalKm
+        if (ratio < 0.10) return WidgetMaintUrgency.OVERDUE
+        if (ratio <= 0.30) return WidgetMaintUrgency.DUE_SOON
         return WidgetMaintUrgency.SAFE
     }
 
-    private fun resolveBestRoute(
+    private fun resolveBestRouteSelection(
         prefs: android.content.SharedPreferences,
         isRunning: Boolean
-    ): List<Pair<Double, Double>> {
+    ): WidgetRouteSelection {
         if (isRunning) {
             val activePts = parseRouteCoordinates(prefs.getString("activeRoute", null))
-            if (activePts.isNotEmpty()) return activePts
+            val activeDist = prefs.getFloat("activeDistance", 0f).toDouble().coerceAtLeast(0.0)
+            if (activePts.isNotEmpty()) {
+                return WidgetRouteSelection(
+                    tripId = null,
+                    distanceMeters = activeDist,
+                    points = activePts
+                )
+            }
         }
         val rawHistory = prefs.getString("history", null)
         if (!rawHistory.isNullOrBlank()) {
@@ -521,12 +562,24 @@ object OdoWidgetUpdater {
                     val tripObj = arr.optJSONObject(i) ?: continue
                     val routeArr = tripObj.optJSONArray("route") ?: continue
                     val pts = parseRouteArray(routeArr)
-                    if (pts.size >= 2) return pts
+                    if (pts.isNotEmpty()) {
+                        val id = tripObj.optString("id", "").takeIf { it.isNotEmpty() }
+                        val dist = tripObj.optDouble("distance", 0.0).coerceAtLeast(0.0)
+                        return WidgetRouteSelection(
+                            tripId = id,
+                            distanceMeters = dist,
+                            points = pts
+                        )
+                    }
                 }
             } catch (_: Exception) {
             }
         }
-        return emptyList()
+        return WidgetRouteSelection(
+            tripId = null,
+            distanceMeters = 0.0,
+            points = emptyList()
+        )
     }
 
     private fun parseRouteCoordinates(rawJson: String?): List<Pair<Double, Double>> {
@@ -566,6 +619,17 @@ object OdoWidgetUpdater {
         val parts = formatted.split('.')
         val intPart = groupThousands(parts[0])
         return if (parts.size >= 2) "$intPart,${parts[1]}" else intPart
+    }
+
+    fun formatDistanceBadge(distanceMeters: Double, useMiles: Boolean): String {
+        val km = distanceMeters / 1000.0
+        val converted = if (useMiles) km * 0.621371 else km
+        val safe = if (converted.isFinite() && converted >= 0.0) converted else 0.0
+        val unit = if (useMiles) "mi" else "km"
+        val formatted = String.format(Locale.US, "%.2f", safe)
+        val parts = formatted.split('.')
+        val intPart = groupThousands(parts[0])
+        return if (parts.size >= 2) "$intPart,${parts[1]} $unit" else "$intPart $unit"
     }
 
     private fun groupThousands(digits: String): String {
@@ -648,7 +712,7 @@ object OdoWidgetUpdater {
             }
         )
 
-        val maintSummary = applyMaintenanceIcons(
+        val maintSummary = applyMaintenanceIconsFour(
             views = views,
             maintenance = snapshot.maintenance,
             oilIconId = R.id.widget_small_icon_oil,
@@ -689,7 +753,7 @@ object OdoWidgetUpdater {
         options: Bundle?,
         allowNetworkFetch: Boolean
     ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.odo_widget_large)
+        val views = RemoteViews(context.packageName, R.layout.widget_moto_odo_4x2)
         val bgRes = if (snapshot.highContrast) {
             R.drawable.odo_widget_bg_hc
         } else {
@@ -708,9 +772,13 @@ object OdoWidgetUpdater {
         val unitStr = if (snapshot.useMiles) "mi" else "km"
         views.setTextViewText(R.id.widget_large_odo_value, odoStr)
         views.setTextViewText(R.id.widget_large_odo_unit, unitStr)
+
+        val tripAStr = formatOdometerValue(snapshot.tripAMeters, snapshot.useMiles)
+        views.setTextViewText(R.id.widget_large_trip_a, "Trip A  •  $tripAStr $unitStr")
+
         views.setContentDescription(
             R.id.widget_large_odo_area,
-            "Odometer $odoStr $unitStr. Ketuk untuk membuka Dashboard."
+            "Odometer $odoStr $unitStr, Trip A $tripAStr $unitStr. Ketuk untuk membuka Dashboard."
         )
 
         val gpsReady = snapshot.isRunning ||
@@ -752,15 +820,14 @@ object OdoWidgetUpdater {
             }
         )
 
-        val maintSummary = applyMaintenanceIcons(
+        // Tepat TIGA ikon perawatan di Widget 4x2: Oli | Rem | Servis
+        val maintSummary = applyMaintenanceIconsThree(
             views = views,
             maintenance = snapshot.maintenance,
             oilIconId = R.id.widget_large_icon_oil,
             oilBadgeId = R.id.widget_large_badge_oil,
             brakeIconId = R.id.widget_large_icon_brake,
             brakeBadgeId = R.id.widget_large_badge_brake,
-            wheelIconId = R.id.widget_large_icon_wheel,
-            wheelBadgeId = R.id.widget_large_badge_wheel,
             serviceIconId = R.id.widget_large_icon_service,
             serviceBadgeId = R.id.widget_large_badge_service
         )
@@ -770,13 +837,15 @@ object OdoWidgetUpdater {
             ?.takeIf { it > 0 } ?: 320
         val widgetHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 144)
             ?.takeIf { it > 0 } ?: 144
-        val mapWidthDp = ((widgetWidthDp - 24) * 0.45).roundToInt().coerceIn(110, 260)
-        val mapHeightDp = (widgetHeightDp - 24).coerceIn(96, 220)
+        val mapWidthDp = ((widgetWidthDp - 24) * 0.50).roundToInt().coerceIn(120, 260)
+        val mapHeightDp = (widgetHeightDp - 24).coerceIn(104, 220)
         val routeBitmap = renderRouteBitmap(
             context = context,
             widthDp = mapWidthDp,
             heightDp = mapHeightDp,
             routePoints = snapshot.routePoints,
+            routeDistanceMeters = snapshot.routeDistanceMeters,
+            useMiles = snapshot.useMiles,
             lastLon = snapshot.lastLon,
             lastLat = snapshot.lastLat,
             zoomBias = snapshot.mapZoomBias,
@@ -785,23 +854,29 @@ object OdoWidgetUpdater {
         )
         views.setImageViewBitmap(R.id.widget_large_map_image, routeBitmap)
 
-        views.setOnClickPendingIntent(
-            R.id.widget_large_odo_area,
-            buildLaunchPendingIntent(context, 7201, NAV_DASHBOARD)
-        )
-        views.setOnClickPendingIntent(
-            R.id.widget_large_maint_area,
-            buildLaunchPendingIntent(context, 7202, NAV_MAINTENANCE)
-        )
+        // Tap Kiri -> Dashboard
+        val dashboardIntent = buildLaunchPendingIntent(context, 7201, NAV_DASHBOARD)
+        views.setOnClickPendingIntent(R.id.widget_large_left_panel, dashboardIntent)
+        views.setOnClickPendingIntent(R.id.widget_large_odo_area, dashboardIntent)
+        views.setOnClickPendingIntent(R.id.widget_large_maint_area, dashboardIntent)
+
+        // Tap Kanan -> Detail Trip yang ditampilkan atau Riwayat
+        val rightNavTarget = if (!snapshot.displayedTripId.isNullOrBlank()) {
+            "trip:${snapshot.displayedTripId}"
+        } else if (snapshot.routePoints.isNotEmpty()) {
+            NAV_LATEST_TRIP
+        } else {
+            NAV_HISTORY
+        }
         views.setOnClickPendingIntent(
             R.id.widget_large_map_area,
-            buildLaunchPendingIntent(context, 7203, NAV_HISTORY)
+            buildLaunchPendingIntent(context, 7203, rightNavTarget)
         )
         views.setOnClickPendingIntent(
             R.id.widget_large_gps_toggle,
             buildBroadcastPendingIntent(
                 context,
-                OdoWidgetLargeProvider::class.java,
+                MotoOdoWidgetProvider::class.java,
                 ACTION_TOGGLE_TRACKING,
                 7204
             )
@@ -810,7 +885,7 @@ object OdoWidgetUpdater {
             R.id.widget_large_map_zoom_in,
             buildBroadcastPendingIntent(
                 context,
-                OdoWidgetLargeProvider::class.java,
+                MotoOdoWidgetProvider::class.java,
                 ACTION_MAP_ZOOM_IN,
                 7205
             )
@@ -819,7 +894,7 @@ object OdoWidgetUpdater {
             R.id.widget_large_map_zoom_out,
             buildBroadcastPendingIntent(
                 context,
-                OdoWidgetLargeProvider::class.java,
+                MotoOdoWidgetProvider::class.java,
                 ACTION_MAP_ZOOM_OUT,
                 7206
             )
@@ -828,7 +903,7 @@ object OdoWidgetUpdater {
             R.id.widget_large_map_locate,
             buildBroadcastPendingIntent(
                 context,
-                OdoWidgetLargeProvider::class.java,
+                MotoOdoWidgetProvider::class.java,
                 ACTION_MAP_LOCATE,
                 7207
             )
@@ -837,7 +912,59 @@ object OdoWidgetUpdater {
         return views
     }
 
-    private fun applyMaintenanceIcons(
+    private fun applyMaintenanceIconsThree(
+        views: RemoteViews,
+        maintenance: Map<String, WidgetMaintEntry>,
+        oilIconId: Int,
+        oilBadgeId: Int,
+        brakeIconId: Int,
+        brakeBadgeId: Int,
+        serviceIconId: Int,
+        serviceBadgeId: Int
+    ): String {
+        val bindings = listOf(
+            Triple("oil", oilIconId, oilBadgeId),
+            Triple("brake", brakeIconId, brakeBadgeId),
+            Triple("service", serviceIconId, serviceBadgeId)
+        )
+        val descriptions = ArrayList<String>(3)
+        for ((key, iconId, badgeId) in bindings) {
+            val entry = maintenance[key]
+            val urgency = entry?.urgency ?: WidgetMaintUrgency.SAFE
+            val label = entry?.name ?: key
+            when (urgency) {
+                WidgetMaintUrgency.DISABLED -> {
+                    views.setInt(iconId, "setImageAlpha", 110)
+                    views.setInt(iconId, "setColorFilter", COLOR_MUTED)
+                    views.setViewVisibility(badgeId, View.GONE)
+                    descriptions.add("$label nonaktif")
+                }
+                WidgetMaintUrgency.SAFE -> {
+                    views.setInt(iconId, "setImageAlpha", 255)
+                    views.setInt(iconId, "setColorFilter", COLOR_ACTIVE)
+                    views.setViewVisibility(badgeId, View.GONE)
+                    descriptions.add("$label aman")
+                }
+                WidgetMaintUrgency.DUE_SOON -> {
+                    views.setInt(iconId, "setImageAlpha", 255)
+                    views.setInt(iconId, "setColorFilter", COLOR_WARNING)
+                    views.setImageViewResource(badgeId, R.drawable.odo_widget_dot_warning)
+                    views.setViewVisibility(badgeId, View.VISIBLE)
+                    descriptions.add("$label mendekati jadwal servis")
+                }
+                WidgetMaintUrgency.OVERDUE -> {
+                    views.setInt(iconId, "setImageAlpha", 255)
+                    views.setInt(iconId, "setColorFilter", COLOR_DANGER)
+                    views.setImageViewResource(badgeId, R.drawable.odo_widget_dot_danger)
+                    views.setViewVisibility(badgeId, View.VISIBLE)
+                    descriptions.add("$label lewat jadwal servis")
+                }
+            }
+        }
+        return "Perawatan motor: ${descriptions.joinToString(", ")}. Ketuk untuk membuka Dashboard."
+    }
+
+    private fun applyMaintenanceIconsFour(
         views: RemoteViews,
         maintenance: Map<String, WidgetMaintEntry>,
         oilIconId: Int,
@@ -888,12 +1015,10 @@ object OdoWidgetUpdater {
         return "Perawatan motor: ${descriptions.joinToString(", ")}. Ketuk untuk detail."
     }
 
-    // Proyeksi Web Mercator Normalized X (0..1)
     private fun lonToNormX(lon: Double): Double {
         return ((lon + 180.0) / 360.0).coerceIn(0.0, 1.0)
     }
 
-    // Proyeksi Web Mercator Normalized Y (0..1)
     private fun latToNormY(lat: Double): Double {
         val clamped = lat.coerceIn(-85.05112878, 85.05112878)
         val rad = Math.toRadians(clamped)
@@ -924,7 +1049,6 @@ object OdoWidgetUpdater {
         }
 
         if (validPts.isEmpty()) {
-            // Default Jakarta / Indonesia jika belum ada fix GPS sama sekali
             val baseZoom = (14 + zoomBias).coerceIn(4, 18)
             return WidgetMapCamera(
                 centerNormX = lonToNormX(106.827153),
@@ -967,7 +1091,6 @@ object OdoWidgetUpdater {
         val fittedZoom = floor(ln(targetWorld / 256.0) / ln(2.0)).toInt().coerceIn(10, 16)
         val finalZoom = (fittedZoom + zoomBias).coerceIn(4, 18)
 
-        // Jika pengguna melakukan zoom-in manual, pusatkan pada posisi motor terakhir
         val centerNormX = if (zoomBias > 0) {
             lonToNormX(validPts.last().first)
         } else {
@@ -1053,6 +1176,8 @@ object OdoWidgetUpdater {
         widthDp: Int,
         heightDp: Int,
         routePoints: List<Pair<Double, Double>>,
+        routeDistanceMeters: Double = 0.0,
+        useMiles: Boolean = false,
         lastLon: Double? = null,
         lastLat: Double? = null,
         zoomBias: Int = 0,
@@ -1074,9 +1199,10 @@ object OdoWidgetUpdater {
         val saveCount = canvas.save()
         canvas.clipPath(clipPath)
 
+        // Latar Navy/Slate Matte (#101622)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = COLOR_BACKGROUND
+            color = COLOR_NAVY_BG
         }
         canvas.drawRect(cardRect, bgPaint)
 
@@ -1090,7 +1216,7 @@ object OdoWidgetUpdater {
             zoomBias = zoomBias
         )
 
-        // 1. Gambar Slippy Dark Map Tiles (OpenStreetMap + Dark-Mode Obsidian LUT)
+        // 1. Gambar Slippy Dark Map Tiles (OpenStreetMap + Dark-Mode Navy LUT)
         val z = camera.zoom
         val maxTiles = 1 shl z
         val worldPx = 256.0 * maxTiles
@@ -1130,29 +1256,28 @@ object OdoWidgetUpdater {
             }
         }
 
-        // 2. Jika offline / ubin belum terunduh semua, gambar grid takometer halus sebagai fallback
+        // 2. Jika offline / ubin belum terunduh semua, gambar grid navy halus
         if (!allTilesDrawn) {
             val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = max(1f, 1f * density)
-                color = COLOR_GRID
-                alpha = 150
+                strokeWidth = max(1f, 0.9f * density)
+                color = COLOR_NAVY_GRID
+                alpha = 190
             }
-            val cols = 5
-            for (i in 0..cols) {
-                val xTop = (widthPx.toFloat() / cols) * i - 10f * density
-                val xBottom = xTop + 20f * density
-                canvas.drawLine(xTop, 0f, xBottom, heightPx.toFloat(), gridPaint)
+            val stepPx = 28f * density
+            var x = stepPx
+            while (x < widthPx) {
+                canvas.drawLine(x, 0f, x, heightPx.toFloat(), gridPaint)
+                x += stepPx
             }
-            val rows = 3
-            for (j in 1..rows) {
-                val yLeft = (heightPx.toFloat() / (rows + 1)) * j - 4f * density
-                val yRight = yLeft + 9f * density
-                canvas.drawLine(0f, yLeft, widthPx.toFloat(), yRight, gridPaint)
+            var y = stepPx
+            while (y < heightPx) {
+                canvas.drawLine(0f, y, widthPx.toFloat(), y, gridPaint)
+                y += stepPx
             }
         }
 
-        // 3. Proyeksikan titik rute atau titik GPS saat ini ke layar
+        // 3. Proyeksikan titik rute asli ke layar (jangan pernah menggambar rute palsu jika kosong)
         val sampled = downsampleRoute(routePoints, 180)
         val screenPts = ArrayList<Pair<Float, Float>>(sampled.size + 1)
         for ((lon, lat) in sampled) {
@@ -1160,159 +1285,255 @@ object OdoWidgetUpdater {
             val sy = (heightPx / 2.0 + (latToNormY(lat) * worldPx - centerWorldY)).toFloat()
             screenPts.add(Pair(sx, sy))
         }
-        if (screenPts.isEmpty() && lastLon != null && lastLat != null) {
-            val sx = (widthPx / 2.0 + (lonToNormX(lastLon) * worldPx - centerWorldX)).toFloat()
-            val sy = (heightPx / 2.0 + (latToNormY(lastLat) * worldPx - centerWorldY)).toFloat()
-            screenPts.add(Pair(sx, sy))
-        }
 
-        val isPreview = screenPts.isEmpty()
-        val drawPoints = if (isPreview) {
-            listOf(
-                Pair(widthPx * 0.16f, heightPx * 0.78f),
-                Pair(widthPx * 0.36f, heightPx * 0.58f),
-                Pair(widthPx * 0.54f, heightPx * 0.65f),
-                Pair(widthPx * 0.72f, heightPx * 0.44f),
-                Pair(widthPx * 0.84f, heightPx * 0.32f)
-            )
-        } else {
-            screenPts
-        }
-
-        val primaryRouteColor = if (highContrast) COLOR_ACTIVE else COLOR_INFO
-
-        if (drawPoints.size >= 2) {
+        if (screenPts.size >= 2) {
             val routePath = Path().apply {
-                moveTo(drawPoints[0].first, drawPoints[0].second)
-                for (i in 1 until drawPoints.size) {
-                    lineTo(drawPoints[i].first, drawPoints[i].second)
+                moveTo(screenPts[0].first, screenPts[0].second)
+                for (i in 1 until screenPts.size) {
+                    lineTo(screenPts[i].first, screenPts[i].second)
                 }
             }
 
-            // Outer Neon Glow
-            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // 1. Outer Glow Pink (#55FF1E90)
+            val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 6.2f * density
+                strokeWidth = 6.4f * density
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
-                color = primaryRouteColor
-                alpha = if (isPreview) 55 else 80
-                maskFilter = BlurMaskFilter(3.5f * density, BlurMaskFilter.Blur.NORMAL)
+                color = COLOR_PINK_OUTER
+                maskFilter = BlurMaskFilter(3.0f * density, BlurMaskFilter.Blur.NORMAL)
             }
-            canvas.drawPath(routePath, glowPaint)
+            canvas.drawPath(routePath, outerGlowPaint)
 
-            // Crisp Core Vector Line
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // 2. Middle Pink (#AAFF3FA4)
+            val middlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 2.8f * density
+                strokeWidth = 3.8f * density
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
-                color = primaryRouteColor
-                alpha = if (isPreview) 195 else 255
+                color = COLOR_PINK_MID
             }
-            canvas.drawPath(routePath, linePaint)
+            canvas.drawPath(routePath, middlePaint)
 
-            if (drawPoints.size >= 4) {
-                val step = max(1, drawPoints.size / 4)
-                val nodeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = primaryRouteColor
-                }
-                val nodeCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = COLOR_BACKGROUND
-                }
-                var idx = step
-                while (idx < drawPoints.size - 1) {
-                    val (nx, ny) = drawPoints[idx]
-                    canvas.drawCircle(nx, ny, 2.8f * density, nodeFill)
-                    canvas.drawCircle(nx, ny, 1.2f * density, nodeCenter)
-                    idx += step
-                }
+            // 3. Core Pink (#FFFF75C3)
+            val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2.4f * density
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = COLOR_PINK_CORE
             }
+            canvas.drawPath(routePath, corePaint)
         }
 
-        if (drawPoints.isNotEmpty()) {
-            val (sx, sy) = drawPoints.first()
-            val (ex, ey) = drawPoints.last()
+        // 4. Marker Akhir (Titik Pink) & Marker Awal (Panah Putih dalam Lingkaran Hitam)
+        if (screenPts.isNotEmpty()) {
+            val (sx, sy) = screenPts.first()
+            val (ex, ey) = screenPts.last()
 
-            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.8f * density
-                color = COLOR_BACKGROUND
+            if (screenPts.size >= 2) {
+                // Titik Pink Akhir Perjalanan
+                val endGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_PINK_OUTER
+                }
+                val endOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_START_DARK
+                }
+                val endCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_PINK_DOT
+                }
+                canvas.drawCircle(ex, ey, 8.2f * density, endGlow)
+                canvas.drawCircle(ex, ey, 5.4f * density, endOutline)
+                canvas.drawCircle(ex, ey, 4.1f * density, endCore)
             }
-            val startFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+            // Hitung sudut arah segmen awal untuk Panah Awal Perjalanan
+            var angleRad = (-PI / 4.0).toFloat()
+            for (i in 1 until screenPts.size) {
+                val dx = screenPts[i].first - sx
+                val dy = screenPts[i].second - sy
+                if (dx * dx + dy * dy >= 16f) {
+                    angleRad = atan2(dy.toDouble(), dx.toDouble()).toFloat()
+                    break
+                }
+            }
+
+            val startRadius = 6.8f * density
+            canvas.drawCircle(
+                sx,
+                sy,
+                startRadius,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_START_DARK
+                }
+            )
+            canvas.drawCircle(
+                sx,
+                sy,
+                startRadius,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.4f * density
+                    color = COLOR_TEXT
+                }
+            )
+
+            val arrowSave = canvas.save()
+            canvas.translate(sx, sy)
+            canvas.rotate(Math.toDegrees(angleRad.toDouble()).toFloat() + 90f)
+            val s = startRadius * 0.56f
+            val arrowPath = Path().apply {
+                moveTo(0f, -s * 1.05f)
+                lineTo(s * 0.85f, s * 0.88f)
+                lineTo(0f, s * 0.36f)
+                lineTo(-s * 0.85f, s * 0.88f)
+                close()
+            }
+            canvas.drawPath(
+                arrowPath,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = 0xFFFFFFFF.toInt()
+                }
+            )
+            canvas.restoreToCount(arrowSave)
+        } else {
+            // Belum ada rute: Tampilkan pill "Siap Berkendara"
+            val readyText = "Siap Berkendara"
+            val readyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_TEXT
+                textSize = 10f * density
+                isFakeBoldText = true
+            }
+            val tw = readyPaint.measureText(readyText)
+            val pillW = tw + 16f * density
+            val pillH = 20f * density
+            val pillRect = RectF(
+                (widthPx - pillW) / 2f,
+                (heightPx - pillH) / 2f,
+                (widthPx + pillW) / 2f,
+                (heightPx + pillH) / 2f
+            )
+            canvas.drawRoundRect(
+                pillRect,
+                pillH / 2f,
+                pillH / 2f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = 0xD9101622.toInt()
+                }
+            )
+            canvas.drawText(
+                readyText,
+                pillRect.left + 8f * density,
+                pillRect.bottom - 6f * density,
+                readyPaint
+            )
+        }
+
+        // 5. Kompas N kecil di kanan atas
+        val compW = 20f * density
+        val compH = 23f * density
+        val compLeft = widthPx - compW - 6f * density
+        val compTop = 6f * density
+        val compRect = RectF(compLeft, compTop, compLeft + compW, compTop + compH)
+        canvas.drawRoundRect(
+            compRect,
+            6f * density,
+            6f * density,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.FILL
-                color = COLOR_ACTIVE
+                color = 0xD9101622.toInt()
             }
-            val coreFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        )
+        val nPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT
+            textSize = 8.2f * density
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("N", compRect.centerX(), compRect.top + 9.2f * density, nPaint)
+        val triPath = Path().apply {
+            val cx = compRect.centerX()
+            val topY = compRect.top + 11.2f * density
+            val botY = compRect.bottom - 3.5f * density
+            moveTo(cx, topY)
+            lineTo(cx + 3.4f * density, botY)
+            lineTo(cx, botY - 1.6f * density)
+            lineTo(cx - 3.4f * density, botY)
+            close()
+        }
+        canvas.drawPath(
+            triPath,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.FILL
                 color = COLOR_TEXT
             }
-
-            if (drawPoints.size == 1) {
-                // Radar halo untuk kuncian GPS tunggal
-                val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = COLOR_ACTIVE
-                    alpha = 55
-                }
-                canvas.drawCircle(sx, sy, 12f * density, haloPaint)
-            }
-
-            canvas.drawCircle(sx, sy, 4.6f * density, startFill)
-            canvas.drawCircle(sx, sy, 4.6f * density, ringPaint)
-            canvas.drawCircle(sx, sy, 1.7f * density, coreFill)
-
-            if (drawPoints.size >= 2) {
-                val endFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = COLOR_INFO
-                }
-                canvas.drawCircle(ex, ey, 3.8f * density, endFill)
-                canvas.drawCircle(ex, ey, 3.8f * density, ringPaint)
-            }
-
-            val pinDrawable = ContextCompat.getDrawable(context, R.drawable.odo_tracking_pin)?.mutate()
-            if (pinDrawable != null) {
-                DrawableCompat.setTint(pinDrawable, COLOR_TEXT)
-                val pinSize = (18f * density).roundToInt()
-                val marginPx = (4f * density).roundToInt()
-                val maxLeft = max(marginPx, widthPx - pinSize - marginPx)
-                val minBottom = pinSize + (3f * density).roundToInt()
-                val maxBottom = max(minBottom, heightPx - marginPx)
-                val left = (ex - pinSize / 2f).roundToInt().coerceIn(marginPx, maxLeft)
-                val bottom = (ey - 2f * density).roundToInt().coerceIn(minBottom, maxBottom)
-                val top = bottom - pinSize
-                pinDrawable.setBounds(left, top, left + pinSize, bottom)
-                pinDrawable.draw(canvas)
-            }
-        }
-
-        // Badge Level Zoom kecil di sudut kiri atas peta
-        val badgeText = "Z${camera.zoom}"
-        val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0xCC0B1112.toInt()
-        }
-        val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_SECONDARY
-            textSize = 9.2f * density
-            isFakeBoldText = true
-        }
-        val textW = badgeTextPaint.measureText(badgeText)
-        val badgeRect = RectF(
-            6f * density,
-            6f * density,
-            6f * density + textW + 10f * density,
-            6f * density + 16f * density
         )
-        canvas.drawRoundRect(badgeRect, 6f * density, 6f * density, badgeBgPaint)
+
+        // 6. Badge Jarak di kanan bawah (jika ada rute)
+        if (screenPts.isNotEmpty() && routeDistanceMeters > 0.0) {
+            val distText = formatDistanceBadge(routeDistanceMeters, useMiles)
+            val distTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_TEXT
+                textSize = 9.5f * density
+                isFakeBoldText = true
+            }
+            val dtw = distTextPaint.measureText(distText)
+            val dRect = RectF(
+                widthPx - dtw - 16f * density,
+                heightPx - 22f * density,
+                widthPx - 6f * density,
+                heightPx - 5f * density
+            )
+            canvas.drawRoundRect(
+                dRect,
+                8.5f * density,
+                8.5f * density,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = 0xE0101622.toInt()
+                }
+            )
+            canvas.drawText(
+                distText,
+                dRect.left + 5f * density,
+                dRect.bottom - 4.8f * density,
+                distTextPaint
+            )
+        }
+
+        // 7. Label "Rute Offline" atau "© OSM" di kiri atas
+        val topBadgeText = if (allTilesDrawn) "© OSM" else "Rute Offline"
+        val topBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_SECONDARY
+            textSize = 8.2f * density
+        }
+        val tbW = topBadgePaint.measureText(topBadgeText)
+        val tbRect = RectF(
+            6f * density,
+            6f * density,
+            6f * density + tbW + 9f * density,
+            6f * density + 14.5f * density
+        )
+        canvas.drawRoundRect(
+            tbRect,
+            5f * density,
+            5f * density,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = 0xBF101622.toInt()
+            }
+        )
         canvas.drawText(
-            badgeText,
-            badgeRect.left + 5f * density,
-            badgeRect.bottom - 4.2f * density,
-            badgeTextPaint
+            topBadgeText,
+            tbRect.left + 4.5f * density,
+            tbRect.bottom - 3.8f * density,
+            topBadgePaint
         )
 
         canvas.restoreToCount(saveCount)

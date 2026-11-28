@@ -11,6 +11,7 @@ Future<void> showFullMapSheet(
   BuildContext context, {
   required AppState state,
   List<List<double>>? customRoute,
+  List<MapRouteEntry>? multiRoutes,
   String? title,
   String? subtitle,
   DarkMapMode initialMode = DarkMapMode.minimalistDark,
@@ -24,6 +25,7 @@ Future<void> showFullMapSheet(
     builder: (BuildContext ctx) => FullMapSheet(
       state: state,
       customRoute: customRoute,
+      multiRoutes: multiRoutes,
       title: title,
       subtitle: subtitle,
       initialMode: initialMode,
@@ -37,6 +39,7 @@ class FullMapSheet extends StatelessWidget {
     super.key,
     required this.state,
     this.customRoute,
+    this.multiRoutes,
     this.title,
     this.subtitle,
     this.initialMode = DarkMapMode.minimalistDark,
@@ -45,6 +48,7 @@ class FullMapSheet extends StatelessWidget {
 
   final AppState state;
   final List<List<double>>? customRoute;
+  final List<MapRouteEntry>? multiRoutes;
   final String? title;
   final String? subtitle;
   final DarkMapMode initialMode;
@@ -150,6 +154,7 @@ class FullMapSheet extends StatelessWidget {
                         (BuildContext context, BoxConstraints constraints) {
                       return RouteCanvas(
                         points: route,
+                        multiRoutes: multiRoutes,
                         height: constraints.maxHeight,
                         interactive: true,
                         showPreviewWhenEmpty: true,

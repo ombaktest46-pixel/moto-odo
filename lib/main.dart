@@ -5,6 +5,7 @@ import 'screens/dashboard_tab.dart';
 import 'screens/history_tab.dart';
 import 'screens/settings_tab.dart';
 import 'screens/sheets/maintenance_sheet.dart';
+import 'screens/sheets/trip_detail_sheet.dart';
 import 'screens/splash_screen.dart';
 import 'screens/statistics_tab.dart';
 import 'theme/app_theme.dart';
@@ -47,6 +48,9 @@ class _MotoOdoAppState extends State<MotoOdoApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _state.onAppResumed();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _state.onAppPaused();
     }
   }
 
@@ -99,6 +103,20 @@ class MainShell extends StatelessWidget {
         if (context.mounted && state.pendingOpenMaintenanceSheet) {
           state.consumePendingMaintenanceSheet();
           showMaintenanceSheet(context, state);
+        }
+      });
+    }
+
+    if (state.pendingWidgetTripId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        final String? targetId = state.consumePendingWidgetTripId();
+        if (targetId == null) return;
+        for (final TripRecord trip in state.trips) {
+          if (trip.id == targetId) {
+            showTripDetailSheet(context, state, trip);
+            break;
+          }
         }
       });
     }

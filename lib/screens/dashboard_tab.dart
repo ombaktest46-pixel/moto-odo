@@ -11,12 +11,14 @@ import '../widgets/animations/odometer_roll_anim.dart';
 import '../widgets/animations/service_alert_pulse.dart';
 import '../widgets/animations/tracking_indicator.dart';
 import '../widgets/odo_illustration_header.dart';
+import '../widgets/moto_odo_gta_widget_card.dart';
 import '../widgets/odo_svg_icon.dart';
 import '../widgets/odo_wordmark.dart';
 import '../widgets/route_canvas.dart';
 import 'sheets/cockpit_sheet.dart';
 import 'sheets/fuel_sheet.dart';
 import 'sheets/maintenance_sheet.dart';
+import 'sheets/trip_detail_sheet.dart';
 
 class DashboardTab extends StatelessWidget {
   const DashboardTab({
@@ -181,6 +183,21 @@ class DashboardTab extends StatelessWidget {
           miles: miles,
           reduceMotion: reduceMotion,
         ),
+        const SizedBox(height: AppSpacing.s12),
+        MotoOdoGtaWidgetCard(
+          state: state,
+          onTapLeft: () => showMaintenanceSheet(context, state),
+          onTapRight: () {
+            final TripRecord? displayedTrip = state.latestTripWithValidRoute;
+            if (state.isRunning) {
+              showCockpitSheet(context, state);
+            } else if (displayedTrip != null) {
+              showTripDetailSheet(context, state, displayedTrip);
+            } else {
+              state.selectTab(1);
+            }
+          },
+        ),
       ],
     );
   }
@@ -326,12 +343,18 @@ class _SparklineCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final TripRecord? displayedTrip = state.latestTripWithValidRoute;
+    final String? statusBadge = state.isLatestRouteFromOlderTrip
+        ? 'Rute terakhir tersedia'
+        : null;
+
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: AppLayout.heroRowMinHeight),
       child: RouteCanvas(
         points: state.latestSparklineRoute,
         height: AppLayout.heroRowMinHeight,
         showPreviewWhenEmpty: true,
+        statusBadgeText: statusBadge,
         followLatestPoint: state.isRunning,
         headingDeg: state.isRunning ? state.headingDeg : null,
         fallbackCenterLon: state.lastLon,
@@ -340,6 +363,8 @@ class _SparklineCard extends StatelessWidget {
         onTap: () {
           if (state.isRunning) {
             showCockpitSheet(context, state);
+          } else if (displayedTrip != null) {
+            showTripDetailSheet(context, state, displayedTrip);
           } else {
             state.selectTab(1);
           }

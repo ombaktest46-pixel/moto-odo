@@ -7,47 +7,92 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// 4 Mode Peta Gelap Minimalis MOTO ODO
+/// Mode Peta 2D MOTO ODO
 enum DarkMapMode {
-  /// Peta jalan OpenStreetMap standar yang difilter GPU Dark-Mode Matrix (invert + desaturate + charcoal) + rute neon
+  /// Night (default): Latar navy/slate matte (#101622), jalan abu-abu redup, garis rute pink bercahaya
   minimalistDark,
 
-  /// Peta jalan gelap + rute dengan gradasi warna berdasarkan kecepatan/segmen
+  /// Day: Latar abu-abu hangat, jalan terbaca jelas, garis rute pink tetap kontras
+  dayWarm,
+
+  /// Rute Offline: Koordinat rute asli di latar navy dengan grid halus tanpa tile internet
+  offlineTachGrid,
+
+  /// Heatmap Kecepatan: Peta jalan + rute dengan gradasi warna berdasarkan kecepatan/segmen
   speedHeatmap,
 
-  /// Kanvas hitam pekat #000000 hemat daya layar AMOLED + grid tipis + rute neon
+  /// AMOLED Pekat: Kanvas hitam pekat #000000 hemat daya + grid tipis + rute pink
   amoledPitchBlack,
-
-  /// Kanvas vektor takometer offline murni tanpa unduhan tile jaringan
-  offlineTachGrid,
 }
 
 extension DarkMapModeX on DarkMapMode {
   String get label {
     switch (this) {
       case DarkMapMode.minimalistDark:
-        return 'Gelap Minimalis';
+        return 'Night';
+      case DarkMapMode.dayWarm:
+        return 'Day';
+      case DarkMapMode.offlineTachGrid:
+        return 'Rute Offline';
       case DarkMapMode.speedHeatmap:
         return 'Heatmap Kecepatan';
       case DarkMapMode.amoledPitchBlack:
         return 'AMOLED Pekat';
-      case DarkMapMode.offlineTachGrid:
-        return 'Kanvas Offline';
     }
   }
 
   String get shortLabel {
     switch (this) {
       case DarkMapMode.minimalistDark:
-        return 'Gelap';
+        return 'Night';
+      case DarkMapMode.dayWarm:
+        return 'Day';
+      case DarkMapMode.offlineTachGrid:
+        return 'Rute Offline';
       case DarkMapMode.speedHeatmap:
         return 'Heatmap';
       case DarkMapMode.amoledPitchBlack:
         return 'AMOLED';
-      case DarkMapMode.offlineTachGrid:
-        return 'Offline';
     }
   }
+}
+
+/// Palet Warna Rute Pink & Peta Navy 2D sesuai desain referensi MOTO ODO
+class Map2DColors {
+  Map2DColors._();
+
+  static const Color navyBackground = Color(0xFF101622);
+  static const Color navySurface = Color(0xFF161E2E);
+  static const Color navyGridLine = Color(0xFF1E293D);
+  static const Color dayBackground = Color(0xFFE7E4DE);
+  static const Color dayGridLine = Color(0xFFD2CEC6);
+
+  /// Gaya garis rute Pink Neon 3-lapis
+  static const Color routeOuterGlow = Color(0x55FF1E90);
+  static const Color routeMiddle = Color(0xAAFF3FA4);
+  static const Color routeCore = Color(0xFFFF75C3);
+  static const Color endMarkerPink = Color(0xFFFF4FA8);
+  static const Color startMarkerFill = Color(0xFF0A0E14);
+}
+
+/// Representasi satu polyline perjalanan terpisah (agar antar-trip tidak pernah tersambung palsu)
+@immutable
+class MapRouteEntry {
+  const MapRouteEntry({
+    required this.id,
+    required this.points,
+    this.selected = false,
+    this.distanceMeters = 0.0,
+    this.title = '',
+  });
+
+  final String id;
+  final List<List<double>> points;
+  final bool selected;
+  final double distanceMeters;
+  final String title;
+
+  bool get hasValidCoordinates => points.isNotEmpty;
 }
 
 /// Koordinat Slippy Tile (Web Mercator EPSG:3857)
@@ -181,7 +226,7 @@ class DarkMapViewport {
     );
   }
 
-  /// Hitung kamera yang memuat seluruh titik rute secara proporsional di dalam [canvasSize]
+  /// Hitung kamera yang memuat satu rute secara proporsional di dalam [canvasSize]
   static DarkMapViewport fitRoute({
     required List<List<double>> points,
     required Size canvasSize,
@@ -190,20 +235,41 @@ class DarkMapViewport {
     double? fallbackLat,
     double defaultSinglePointZoom = 15.5,
   }) {
-    final List<List<double>> valid = points
-        .where(
-          (List<double> pt) =>
-              pt.length >= 2 &&
-              pt[0].isFinite &&
-              pt[1].isFinite &&
-              pt[0] >= -180.0 &&
-              pt[0] <= 180.0 &&
-              pt[1] >= -90.0 &&
-              pt[1] <= 90.0,
-        )
-        .toList(growable: false);
+    return fitMultiRoutes(
+      routes: <List<List<double>>>[points],
+      canvasSize: canvasSize,
+      padding: padding,
+      fallbackLon: fallbackLon,
+      fallbackLat: fallbackLat,
+      defaultSinglePointZoom: defaultSinglePointZoom,
+    );
+  }
 
-    if (valid.isEmpty) {
+  /// Hitung kamera yang memuat banyak rute (Semua Rute) di dalam [canvasSize]
+  static DarkMapViewport fitMultiRoutes({
+    required Iterable<List<List<double>>> routes,
+    required Size canvasSize,
+    double padding = 28.0,
+    double? fallbackLon,
+    double? fallbackLat,
+    double defaultSinglePointZoom = 15.5,
+  }) {
+    final List<List<double>> allValid = <List<double>>[];
+    for (final List<List<double>> route in routes) {
+      for (final List<double> pt in route) {
+        if (pt.length >= 2 &&
+            pt[0].isFinite &&
+            pt[1].isFinite &&
+            pt[0] >= -180.0 &&
+            pt[0] <= 180.0 &&
+            pt[1] >= -90.0 &&
+            pt[1] <= 90.0) {
+          allValid.add(pt);
+        }
+      }
+    }
+
+    if (allValid.isEmpty) {
       if (fallbackLon != null &&
           fallbackLat != null &&
           fallbackLon.isFinite &&
@@ -217,10 +283,10 @@ class DarkMapViewport {
       return fallbackIndonesia;
     }
 
-    if (valid.length == 1) {
+    if (allValid.length == 1) {
       return DarkMapViewport(
-        centerLon: valid.first[0],
-        centerLat: valid.first[1],
+        centerLon: allValid.first[0],
+        centerLat: allValid.first[1],
         zoom: defaultSinglePointZoom,
       );
     }
@@ -230,7 +296,7 @@ class DarkMapViewport {
     double minNormY = 1.0;
     double maxNormY = 0.0;
 
-    for (final List<double> pt in valid) {
+    for (final List<double> pt in allValid) {
       final double nx = lonToNormX(pt[0]);
       final double ny = latToNormY(pt[1]);
       if (nx < minNormX) minNormX = nx;
@@ -242,6 +308,16 @@ class DarkMapViewport {
     final double centerLon = normXToLon((minNormX + maxNormX) / 2.0);
     final double centerLat = normYToLat((minNormY + maxNormY) / 2.0);
 
+    // Jika semua titik identik (jarak 0), gunakan zoom titik tunggal
+    if ((maxNormX - minNormX).abs() < 1e-7 &&
+        (maxNormY - minNormY).abs() < 1e-7) {
+      return DarkMapViewport(
+        centerLon: centerLon,
+        centerLat: centerLat,
+        zoom: defaultSinglePointZoom,
+      );
+    }
+
     final double availW = math.max(32.0, canvasSize.width - padding * 2.0);
     final double availH = math.max(32.0, canvasSize.height - padding * 2.0);
     final double spanX = math.max(maxNormX - minNormX, 1e-6);
@@ -251,7 +327,7 @@ class DarkMapViewport {
     final double requiredWorldH = availH / spanY;
     final double targetWorld = math.min(requiredWorldW, requiredWorldH);
     final double computedZoom =
-        (math.log(targetWorld / tileSize) / math.ln2).clamp(10.0, 17.2);
+        (math.log(targetWorld / tileSize) / math.ln2).clamp(9.5, 17.2);
 
     return DarkMapViewport(
       centerLon: centerLon,
@@ -262,9 +338,70 @@ class DarkMapViewport {
 }
 
 /// Algoritma Simplifikasi Geometri Multi-LOD (Ramer-Douglas-Peucker Iteratif)
-/// Menjaga jumlah verteks yang digambar GPU tetap ringan di berbagai level zoom.
+/// Hanya menyederhanakan salinan titik untuk rendering tanpa pernah mengubah data koordinat asli.
 class RouteGeometrySimplifier {
   RouteGeometrySimplifier._();
+
+  static final LinkedHashMap<String, List<List<double>>> _decimatedRouteCache =
+      LinkedHashMap<String, List<List<double>>>();
+
+  /// Anggaran titik adaptif untuk kumpulan rute besar (mis. 70+ perjalanan sekaligus)
+  /// Selalu menjaga titik awal dan titik akhir asli setiap perjalanan.
+  static List<List<double>> decimateRouteForBudget(
+    List<List<double>> rawRoute, {
+    required int maxPointsPerRoute,
+    String? cacheKey,
+  }) {
+    if (rawRoute.length <= maxPointsPerRoute || maxPointsPerRoute < 2) {
+      return rawRoute;
+    }
+    final String? key = cacheKey != null
+        ? '$cacheKey:${rawRoute.length}:$maxPointsPerRoute'
+        : null;
+    if (key != null) {
+      final List<List<double>>? hit = _decimatedRouteCache[key];
+      if (hit != null) return hit;
+    }
+
+    final List<List<double>> sampled = <List<double>>[];
+    final double step =
+        (rawRoute.length - 1).toDouble() / (maxPointsPerRoute - 1).toDouble();
+    for (int i = 0; i < maxPointsPerRoute - 1; i++) {
+      final int idx = (i * step).round().clamp(0, rawRoute.length - 1);
+      sampled.add(rawRoute[idx]);
+    }
+    sampled.add(rawRoute.last);
+
+    if (key != null) {
+      _decimatedRouteCache[key] = sampled;
+      while (_decimatedRouteCache.length > 240) {
+        _decimatedRouteCache.remove(_decimatedRouteCache.keys.first);
+      }
+    }
+    return sampled;
+  }
+
+  /// Hitung sudut arah segmen awal perjalanan (radian, 0 = Timur, -pi/2 = Utara)
+  /// Mencari titik berikutnya yang memiliki jarak bermakna agar arah panah awal akurat.
+  static double computeStartSegmentAngleRad(List<Offset> screenPoints) {
+    if (screenPoints.isEmpty) return -math.pi / 4.0;
+    final Offset start = screenPoints.first;
+    for (int i = 1; i < screenPoints.length; i++) {
+      final double dx = screenPoints[i].dx - start.dx;
+      final double dy = screenPoints[i].dy - start.dy;
+      if (dx * dx + dy * dy >= 9.0) {
+        return math.atan2(dy, dx);
+      }
+    }
+    if (screenPoints.length >= 2) {
+      final double dx = screenPoints.last.dx - start.dx;
+      final double dy = screenPoints.last.dy - start.dy;
+      if (dx.abs() > 1e-3 || dy.abs() > 1e-3) {
+        return math.atan2(dy, dx);
+      }
+    }
+    return -math.pi / 4.0;
+  }
 
   /// Simplifikasi titik layar dengan toleransi piksel [epsilonPx]
   static List<Offset> simplifyScreenPoints(
@@ -355,7 +492,6 @@ class RouteGeometrySimplifier {
       if (d < minSeg) minSeg = d;
     }
 
-    // Haluskan dengan moving-average window 3 segmen
     final double span = math.max(0.5, maxSeg - minSeg);
     final List<double> normalized = List<double>.filled(segMeters.length, 0.5);
     for (int i = 0; i < segMeters.length; i++) {
@@ -395,12 +531,168 @@ class RouteGeometrySimplifier {
   }
 }
 
+/// Helper Gambar Marker Standar Peta 2D MOTO ODO:
+/// - Awal Perjalanan = PANAH putih dalam lingkaran hitam
+/// - Akhir Perjalanan = TITIK PINK dengan outline gelap
+class Map2DMarkers {
+  Map2DMarkers._();
+
+  /// Gambar Marker AWAL PERJALANAN: Panah navigasi putih di dalam lingkaran hitam ber-border putih
+  static void drawStartArrowMarker(
+    Canvas canvas,
+    Offset center, {
+    required double angleRad,
+    double radius = 8.5,
+  }) {
+    // Bayangan halus di bawah lingkaran
+    canvas.drawCircle(
+      center,
+      radius + 1.8,
+      Paint()..color = const Color(0x66000000),
+    );
+
+    // Lingkaran hitam pekat
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = Map2DColors.startMarkerFill
+        ..style = PaintingStyle.fill,
+    );
+
+    // Ring outline putih tajam
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = const Color(0xFFF1F5F4)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (radius * 0.21).clamp(1.3, 2.0),
+    );
+
+    // Ikon panah putih menunjuk ke arah segmen awal perjalanan
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    // angleRad = 0 mengarah ke kanan (+X); rotasi +pi/2 agar ujung atas panah (0, -r) mengarah ke angleRad
+    canvas.rotate(angleRad + math.pi / 2.0);
+    final double s = radius * 0.56;
+    final Path arrow = Path()
+      ..moveTo(0.0, -s * 1.05)
+      ..lineTo(s * 0.86, s * 0.88)
+      ..lineTo(0.0, s * 0.36)
+      ..lineTo(-s * 0.86, s * 0.88)
+      ..close();
+    canvas.drawPath(
+      arrow,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.fill,
+    );
+    canvas.restore();
+  }
+
+  /// Gambar Marker AKHIR PERJALANAN: Titik Pink dengan glow lembut & outline gelap
+  static void drawEndPinkMarker(
+    Canvas canvas,
+    Offset center, {
+    double radius = 5.4,
+    bool emphasized = true,
+  }) {
+    if (emphasized) {
+      canvas.drawCircle(
+        center,
+        radius * 2.1,
+        Paint()..color = Map2DColors.routeOuterGlow,
+      );
+    }
+    // Outline gelap
+    canvas.drawCircle(
+      center,
+      radius + 1.5,
+      Paint()
+        ..color = Map2DColors.startMarkerFill
+        ..style = PaintingStyle.fill,
+    );
+    // Inti titik pink
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = Map2DColors.endMarkerPink
+        ..style = PaintingStyle.fill,
+    );
+    // Highlight tengah pink muda
+    canvas.drawCircle(
+      center,
+      radius * 0.42,
+      Paint()
+        ..color = const Color(0xFFFFB5DF)
+        ..style = PaintingStyle.fill,
+    );
+  }
+
+  /// Gambar polyline rute 3-lapis Pink Neon (#55FF1E90 outer glow, #AAFF3FA4 middle, #FFFF75C3 core)
+  static void drawPinkRoutePolyline(
+    Canvas canvas,
+    List<Offset> pts, {
+    double coreWidth = 2.8,
+    bool selected = true,
+    bool miniMap = false,
+  }) {
+    if (pts.length < 2) return;
+    final Path path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (int i = 1; i < pts.length; i++) {
+      path.lineTo(pts[i].dx, pts[i].dy);
+    }
+
+    final double alphaMul = selected ? 1.0 : 0.68;
+    final double effectiveCore = selected ? coreWidth : coreWidth * 0.85;
+
+    // 1. Outer Glow (#55FF1E90)
+    final Paint outerGlow = Paint()
+      ..color = Map2DColors.routeOuterGlow.withAlpha(
+        (0x55 * alphaMul).round().clamp(16, 120),
+      )
+      ..strokeWidth = effectiveCore * (miniMap ? 2.6 : 3.2)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..maskFilter = MaskFilter.blur(
+        BlurStyle.normal,
+        miniMap ? 2.4 : (selected ? 3.8 : 2.2),
+      );
+    canvas.drawPath(path, outerGlow);
+
+    // 2. Middle Pink (#AAFF3FA4)
+    final Paint middlePaint = Paint()
+      ..color = Map2DColors.routeMiddle.withAlpha(
+        (0xAA * alphaMul).round().clamp(40, 210),
+      )
+      ..strokeWidth = effectiveCore * 1.55
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(path, middlePaint);
+
+    // 3. Core Bright Pink (#FFFF75C3)
+    final Paint corePaint = Paint()
+      ..color = Map2DColors.routeCore.withAlpha(
+        (0xFF * (selected ? 1.0 : 0.82)).round().clamp(90, 255),
+      )
+      ..strokeWidth = effectiveCore
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(path, corePaint);
+  }
+}
+
 /// GPU-Accelerated Dark Map Tile Engine (Zero API Key)
 /// - Tier 1: In-Memory GPU Texture LRU Cache (`ui.Image`)
 /// - Tier 2: Persistent Disk Cache di `Directory.systemTemp / odo_dark_tiles`
 /// - Parent-Tile Mipmap Fallback (zero blank flashes saat zoom/pan)
 /// - OpenStreetMap Standard Tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`)
-///   + GPU Dark-Mode ColorFilter.matrix (invert + desaturate + obsidian charcoal tint)
+///   + GPU Dark-Mode ColorFilter.matrix (Navy/Slate Matte & Warm Day)
 class DarkMapTileProvider extends ChangeNotifier {
   DarkMapTileProvider._();
 
@@ -413,15 +705,24 @@ class DarkMapTileProvider extends ChangeNotifier {
   static const String userAgentPackageName = 'com.motoodo.app';
   static const String osmTileUrlTemplate =
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  static const String osmAttributionText = '© OpenStreetMap contributors';
 
-  /// Matriks warna GPU Dark-Mode (Invert + Desaturate + Obsidian Teal/Charcoal LUT)
-  /// Mengubah ubin terang OpenStreetMap menjadi peta gelap minimalis (#0B1112 / #0F1A1A)
-  /// secara langsung di GPU (Skia/Impeller) tanpa memerlukan penyedia tile ber-API key.
+  /// Matriks warna GPU Night Mode (Navy/Slate Matte #101622 + Soft Grey Roads)
+  /// Mengubah ubin terang OpenStreetMap menjadi peta navy/slate gelap minimalis
+  /// dengan jalan abu-abu lembut yang kontras terhadap garis perjalanan pink.
   static const ColorFilter obsidianTileColorFilter = ColorFilter.matrix(<double>[
-    -0.2126, -0.7152, -0.0722, 0.0, 215.0, // R (inverted luminance + charcoal cap)
-    -0.2250, -0.7400, -0.0850, 0.0, 232.0, // G (subtle obsidian teal tone)
-    -0.2400, -0.7700, -0.0950, 0.0, 244.0, // B (deep cool slate contrast)
+    -0.2000, -0.6800, -0.0700, 0.0, 212.0, // R (deep navy base)
+    -0.2150, -0.7100, -0.0750, 0.0, 224.0, // G (slate midtone)
+    -0.2350, -0.7500, -0.0850, 0.0, 244.0, // B (cool navy/slate tint)
      0.0000,  0.0000,  0.0000, 1.0,   0.0, // A
+  ]);
+
+  /// Matriks warna GPU Day Mode (Warm Grey Matte agar rute pink tetap sangat jelas)
+  static const ColorFilter dayWarmTileColorFilter = ColorFilter.matrix(<double>[
+    0.6400, 0.2400, 0.0600, 0.0, 14.0,
+    0.2000, 0.6800, 0.0600, 0.0, 12.0,
+    0.1600, 0.2400, 0.5200, 0.0, 10.0,
+    0.0000, 0.0000, 0.0000, 1.0,  0.0,
   ]);
 
   final LinkedHashMap<SlippyTileKey, ui.Image> _memoryCache =
@@ -455,7 +756,6 @@ class DarkMapTileProvider extends ChangeNotifier {
   ui.Image? getOrQueueTile(SlippyTileKey key) {
     final ui.Image? hit = _memoryCache.remove(key);
     if (hit != null) {
-      // Refresh posisi LRU
       _memoryCache[key] = hit;
       return hit;
     }
@@ -495,7 +795,6 @@ class DarkMapTileProvider extends ChangeNotifier {
   void _enqueue(SlippyTileKey key) {
     if (_isRunningInFlutterTest) return;
     if (_inFlight.contains(key) || _downloadQueue.contains(key)) return;
-    // Batasi antrean agar tile yang sudah di-pan jauh tidak menghambat viewport aktif
     while (_downloadQueue.length >= 24) {
       _downloadQueue.removeFirst();
     }
@@ -568,7 +867,7 @@ class DarkMapTileProvider extends ChangeNotifier {
       _putInMemoryCache(key, frameInfo.image);
       notifyListeners();
     } catch (_) {
-      // Abaikan kegagalan jaringan; kanvas otomatis menampilkan grid takometer gelap
+      // Abaikan kegagalan jaringan; kanvas tetap menampilkan latar navy + grid halus + rute pink
     } finally {
       _inFlight.remove(key);
       _activeWorkers = math.max(0, _activeWorkers - 1);
