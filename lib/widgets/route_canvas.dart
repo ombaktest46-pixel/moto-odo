@@ -16,7 +16,7 @@ enum RouteLayerMode {
 
 /// Widget Peta Gelap Minimalis & Visualisasi Rute GPU-Accelerated
 /// Menggunakan Dual-RepaintBoundary:
-/// 1. Base Layer: Slippy Dark Tiles (Carto Dark Matter) + Obsidian LUT + Tach Grid
+/// 1. Base Layer: Slippy Dark Tiles (OpenStreetMap + Dark-Mode Matrix LUT) + Tach Grid
 /// 2. Route Overlay: Neon Glow Route Polyline, Speed Heatmap, & Live Heading Marker
 class RouteCanvas extends StatefulWidget {
   const RouteCanvas({
@@ -447,7 +447,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                           ],
                         ),
                       ),
-                      // Attribution mini badge (CartoDB / OSM) di pojok kiri bawah
+                      // Attribution mini badge (OpenStreetMap) di pojok kiri bawah
                       if (_mapMode != DarkMapMode.offlineTachGrid &&
                           _mapMode != DarkMapMode.amoledPitchBlack)
                         Positioned(
@@ -465,7 +465,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                                 borderRadius: BorderRadius.circular(6.0),
                               ),
                               child: Text(
-                                '© OSM • CARTO Dark',
+                                '© OpenStreetMap',
                                 style: AppTypography.labelSmall.copyWith(
                                   fontSize: 9.5,
                                   color: AppColors.muted,
@@ -582,7 +582,7 @@ class _MapMiniControl extends StatelessWidget {
   }
 }
 
-/// Painter Layer 1: Merender ubin peta gelap Carto Dark Matter + Mipmap Fallback + Grid Takometer
+/// Painter Layer 1: Merender ubin peta gelap OpenStreetMap + Dark-Mode LUT + Mipmap Fallback + Grid Takometer
 class _DarkBaseMapPainter extends CustomPainter {
   const _DarkBaseMapPainter({
     required this.viewport,

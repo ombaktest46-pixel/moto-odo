@@ -100,16 +100,16 @@ object OdoWidgetUpdater {
 
     private val tileExecutor = Executors.newSingleThreadExecutor()
     private val memoryTileCache = LruCache<String, Bitmap>(48)
-    private val cartoSubdomains = arrayOf("a", "b", "c", "d")
 
-    // Matriks warna Obsidian LUT agar ubin peta gelap CartoDB menyatu dengan tema MOTO ODO (#0B1112)
+    // Matriks warna Dark-Mode (Invert + Desaturate + Obsidian Charcoal LUT)
+    // Mengubah ubin standar OpenStreetMap menjadi peta gelap minimalis (#0B1112) tanpa API key
     private val obsidianTileColorFilter = ColorMatrixColorFilter(
         ColorMatrix(
             floatArrayOf(
-                0.82f, 0.00f, 0.00f, 0.00f, 2.0f,
-                0.00f, 0.94f, 0.04f, 0.00f, 5.0f,
-                0.00f, 0.04f, 0.96f, 0.00f, 6.0f,
-                0.00f, 0.00f, 0.00f, 1.00f, 0.0f
+                -0.2126f, -0.7152f, -0.0722f, 0.0f, 215.0f,
+                -0.2250f, -0.7400f, -0.0850f, 0.0f, 232.0f,
+                -0.2400f, -0.7700f, -0.0950f, 0.0f, 244.0f,
+                 0.0000f,  0.0000f,  0.0000f, 1.0f,   0.0f
             )
         )
     )
@@ -1000,7 +1000,7 @@ object OdoWidgetUpdater {
         if (!cacheDir.exists()) {
             cacheDir.mkdirs()
         }
-        val diskFile = File(cacheDir, "carto_dark_${z}_${x}_${y}.png")
+        val diskFile = File(cacheDir, "osm_dark_${z}_${x}_${y}.png")
         if (diskFile.exists() && diskFile.length() > 64L) {
             val ageMs = System.currentTimeMillis() - diskFile.lastModified()
             if (ageMs < 21L * 24L * 3600L * 1000L) {
@@ -1015,15 +1015,14 @@ object OdoWidgetUpdater {
 
         var conn: HttpURLConnection? = null
         return try {
-            val sub = cartoSubdomains[abs(x + y) % cartoSubdomains.size]
-            val url = URL("https://$sub.basemaps.cartocdn.com/dark_all/$z/$x/$y.png")
+            val url = URL("https://tile.openstreetmap.org/$z/$x/$y.png")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3500
                 readTimeout = 4000
                 instanceFollowRedirects = true
                 setRequestProperty(
                     "User-Agent",
-                    "MotoOdoWidget/2.2 (Android Motorcycle Telemetry; DarkMapEngine)"
+                    "MOTO-ODO/2.2 (${context.packageName}; Android Motorcycle Telemetry)"
                 )
             }
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
@@ -1091,7 +1090,7 @@ object OdoWidgetUpdater {
             zoomBias = zoomBias
         )
 
-        // 1. Gambar Slippy Dark Map Tiles (Carto Dark Matter) dengan Obsidian LUT
+        // 1. Gambar Slippy Dark Map Tiles (OpenStreetMap + Dark-Mode Obsidian LUT)
         val z = camera.zoom
         val maxTiles = 1 shl z
         val worldPx = 256.0 * maxTiles

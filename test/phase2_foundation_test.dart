@@ -314,7 +314,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(DarkMapTileProvider.userAgentPackageName, 'com.motoodo.app');
+      expect(
+        DarkMapTileProvider.osmTileUrlTemplate,
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      );
       expect(find.textContaining('Gelap Minimalis'), findsOneWidget);
+      expect(find.text('© OpenStreetMap'), findsOneWidget);
       await tester.tap(find.byTooltip('Ganti mode peta gelap'));
       await tester.pump();
       expect(find.textContaining('Heatmap Kecepatan'), findsOneWidget);

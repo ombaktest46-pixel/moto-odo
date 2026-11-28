@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 
 /// 4 Mode Peta Gelap Minimalis MOTO ODO
 enum DarkMapMode {
-  /// Peta jalan Carto Dark Matter yang difilter GPU Obsidian LUT + rute neon
+  /// Peta jalan OpenStreetMap standar yang difilter GPU Dark-Mode Matrix (invert + desaturate + charcoal) + rute neon
   minimalistDark,
 
   /// Peta jalan gelap + rute dengan gradasi warna berdasarkan kecepatan/segmen
@@ -395,27 +395,33 @@ class RouteGeometrySimplifier {
   }
 }
 
-/// GPU-Accelerated Dark Map Tile Engine
+/// GPU-Accelerated Dark Map Tile Engine (Zero API Key)
 /// - Tier 1: In-Memory GPU Texture LRU Cache (`ui.Image`)
 /// - Tier 2: Persistent Disk Cache di `Directory.systemTemp / odo_dark_tiles`
 /// - Parent-Tile Mipmap Fallback (zero blank flashes saat zoom/pan)
-/// - CartoDB Dark Matter CDN (a, b, c, d shards) tanpa API key berbayar
+/// - OpenStreetMap Standard Tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`)
+///   + GPU Dark-Mode ColorFilter.matrix (invert + desaturate + obsidian charcoal tint)
 class DarkMapTileProvider extends ChangeNotifier {
   DarkMapTileProvider._();
 
   static final DarkMapTileProvider instance = DarkMapTileProvider._();
 
   static const int _maxMemoryTiles = 96;
-  static const int _maxConcurrentDownloads = 4;
-  static const List<String> _subdomains = <String>['a', 'b', 'c', 'd'];
+  static const int _maxConcurrentDownloads = 2;
 
-  /// Matriks warna GPU untuk menyesuaikan ubin Carto Dark Matter dengan palet
-  /// Obsidian Teal MOTO ODO (#0B1112 / #0F1A1A) secara langsung di Skia/Impeller.
+  /// Package name / User-Agent resmi aplikasi MOTO ODO sesuai kebijakan OSM Tile Usage Policy
+  static const String userAgentPackageName = 'com.motoodo.app';
+  static const String osmTileUrlTemplate =
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+  /// Matriks warna GPU Dark-Mode (Invert + Desaturate + Obsidian Teal/Charcoal LUT)
+  /// Mengubah ubin terang OpenStreetMap menjadi peta gelap minimalis (#0B1112 / #0F1A1A)
+  /// secara langsung di GPU (Skia/Impeller) tanpa memerlukan penyedia tile ber-API key.
   static const ColorFilter obsidianTileColorFilter = ColorFilter.matrix(<double>[
-    0.82, 0.00, 0.00, 0.00, 2.0, // R
-    0.00, 0.94, 0.04, 0.00, 5.0, // G (sedikit aksen teal gelap)
-    0.00, 0.04, 0.96, 0.00, 6.0, // B
-    0.00, 0.00, 0.00, 1.00, 0.0, // A
+    -0.2126, -0.7152, -0.0722, 0.0, 215.0, // R (inverted luminance + charcoal cap)
+    -0.2250, -0.7400, -0.0850, 0.0, 232.0, // G (subtle obsidian teal tone)
+    -0.2400, -0.7700, -0.0950, 0.0, 244.0, // B (deep cool slate contrast)
+     0.0000,  0.0000,  0.0000, 1.0,   0.0, // A
   ]);
 
   final LinkedHashMap<SlippyTileKey, ui.Image> _memoryCache =
@@ -534,7 +540,7 @@ class DarkMapTileProvider extends ChangeNotifier {
 
       if (cacheDir != null) {
         diskFile = File(
-          '${cacheDir.path}${Platform.pathSeparator}carto_dark_${key.z}_${key.x}_${key.y}.png',
+          '${cacheDir.path}${Platform.pathSeparator}osm_dark_${key.z}_${key.x}_${key.y}.png',
         );
         if (diskFile.existsSync()) {
           final DateTime modified = diskFile.lastModifiedSync();
@@ -544,7 +550,7 @@ class DarkMapTileProvider extends ChangeNotifier {
         }
       }
 
-      bytes ??= await _downloadFromCartoDarkMatter(key);
+      bytes ??= await _downloadFromOpenStreetMap(key);
       if (bytes == null || bytes.isEmpty) return;
 
       if (diskFile != null && !diskFile.existsSync()) {
@@ -570,20 +576,24 @@ class DarkMapTileProvider extends ChangeNotifier {
     }
   }
 
-  Future<Uint8List?> _downloadFromCartoDarkMatter(SlippyTileKey key) async {
+  Future<Uint8List?> _downloadFromOpenStreetMap(SlippyTileKey key) async {
     if (_isRunningInFlutterTest) return null;
     try {
       _httpClient ??= HttpClient()
         ..connectionTimeout = const Duration(seconds: 5)
         ..idleTimeout = const Duration(seconds: 10)
-        ..userAgent = 'MotoOdo/2.2 (Android Motorcycle Telemetry; DarkMapEngine)';
+        ..userAgent =
+            'MOTO-ODO/2.2 ($userAgentPackageName; Android Motorcycle Telemetry)';
 
-      final String sub = _subdomains[(key.x + key.y).abs() % _subdomains.length];
       final Uri uri = Uri.parse(
-        'https://$sub.basemaps.cartocdn.com/dark_all/${key.z}/${key.x}/${key.y}.png',
+        'https://tile.openstreetmap.org/${key.z}/${key.x}/${key.y}.png',
       );
 
       final HttpClientRequest request = await _httpClient!.getUrl(uri);
+      request.headers.set(
+        HttpHeaders.userAgentHeader,
+        'MOTO-ODO/2.2 ($userAgentPackageName; Android Motorcycle Telemetry)',
+      );
       final HttpClientResponse response =
           await request.close().timeout(const Duration(seconds: 6));
       if (response.statusCode != HttpStatus.ok) {
