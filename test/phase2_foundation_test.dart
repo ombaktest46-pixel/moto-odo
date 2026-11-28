@@ -79,7 +79,6 @@ void main() {
                   title: 'Selamat Pagi',
                   subtitle: 'Perjalananmu hari ini',
                   contentHeight: AppLayout.headerHeight,
-                  showIllustrations: false,
                 ),
                 children: const <Widget>[
                   SizedBox(height: 100),
@@ -109,7 +108,7 @@ void main() {
         Color(0x260B1112),
         Color(0xFF0B1112),
       ]);
-      expect(gradient.stops, const <double>[0.0, 0.5, 1.0]);
+      expect(gradient.stops, const <double>[0.0, 0.48, 1.0]);
     });
   });
 
