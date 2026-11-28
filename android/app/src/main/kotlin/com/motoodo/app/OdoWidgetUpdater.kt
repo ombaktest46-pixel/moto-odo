@@ -3,30 +3,46 @@ package com.motoodo.app
 import android.Manifest
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
+import android.util.LruCache
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
+import com.google.android.gms.location.LocationServices
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlin.math.sin
 import kotlin.math.tan
 
 enum class WidgetMaintUrgency {
@@ -52,13 +68,19 @@ data class WidgetStateSnapshot(
     val hasLocationPermission: Boolean,
     val bikeName: String,
     val maintenance: Map<String, WidgetMaintEntry>,
-    val routePoints: List<Pair<Double, Double>>
+    val routePoints: List<Pair<Double, Double>>,
+    val lastLon: Double?,
+    val lastLat: Double?,
+    val mapZoomBias: Int
 )
 
 object OdoWidgetUpdater {
     const val PREFS_NAME = "odo"
     const val ACTION_TOGGLE_TRACKING = "com.motoodo.app.ACTION_WIDGET_TOGGLE_TRACKING"
     const val ACTION_REFRESH = "com.motoodo.app.ACTION_WIDGET_REFRESH"
+    const val ACTION_MAP_ZOOM_IN = "com.motoodo.app.ACTION_WIDGET_MAP_ZOOM_IN"
+    const val ACTION_MAP_ZOOM_OUT = "com.motoodo.app.ACTION_WIDGET_MAP_ZOOM_OUT"
+    const val ACTION_MAP_LOCATE = "com.motoodo.app.ACTION_WIDGET_MAP_LOCATE"
     const val EXTRA_NAV_TARGET = "odo_nav_target"
     const val NAV_DASHBOARD = "dashboard"
     const val NAV_HISTORY = "history"
@@ -76,6 +98,22 @@ object OdoWidgetUpdater {
     private const val COLOR_BORDER = 0x1AF1F5F4
     private const val COLOR_BORDER_HC = 0x3DF1F5F4
 
+    private val tileExecutor = Executors.newSingleThreadExecutor()
+    private val memoryTileCache = LruCache<String, Bitmap>(48)
+    private val cartoSubdomains = arrayOf("a", "b", "c", "d")
+
+    // Matriks warna Obsidian LUT agar ubin peta gelap CartoDB menyatu dengan tema MOTO ODO (#0B1112)
+    private val obsidianTileColorFilter = ColorMatrixColorFilter(
+        ColorMatrix(
+            floatArrayOf(
+                0.82f, 0.00f, 0.00f, 0.00f, 2.0f,
+                0.00f, 0.94f, 0.04f, 0.00f, 5.0f,
+                0.00f, 0.04f, 0.96f, 0.00f, 6.0f,
+                0.00f, 0.00f, 0.00f, 1.00f, 0.0f
+            )
+        )
+    )
+
     private val defaultMaintenanceSpecs = listOf(
         Triple("oil", "Oli Mesin", 2500.0),
         Triple("brake", "Kampas Rem", 6000.0),
@@ -83,7 +121,10 @@ object OdoWidgetUpdater {
         Triple("service", "Servis Berkala", 4000.0)
     )
 
-    fun updateAllWidgets(context: Context) {
+    fun updateAllWidgets(
+        context: Context,
+        pendingResult: BroadcastReceiver.PendingResult? = null
+    ) {
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
         val snapshot = readSnapshot(appContext)
@@ -100,11 +141,9 @@ object OdoWidgetUpdater {
         val largeComponent = ComponentName(appContext, OdoWidgetLargeProvider::class.java)
         val largeIds = manager.getAppWidgetIds(largeComponent)
         if (largeIds != null && largeIds.isNotEmpty()) {
-            for (widgetId in largeIds) {
-                val options = manager.getAppWidgetOptions(widgetId)
-                val views = buildLargeRemoteViews(appContext, snapshot, options)
-                manager.updateAppWidget(widgetId, views)
-            }
+            updateLargeWidgets(appContext, manager, largeIds, pendingResult)
+        } else {
+            pendingResult?.finish()
         }
     }
 
@@ -123,17 +162,118 @@ object OdoWidgetUpdater {
     fun updateLargeWidgets(
         context: Context,
         manager: AppWidgetManager,
-        appWidgetIds: IntArray
+        appWidgetIds: IntArray,
+        pendingResult: BroadcastReceiver.PendingResult? = null
     ) {
         val appContext = context.applicationContext
-        val snapshot = readSnapshot(appContext)
+        // Render instan dari cache memori/disk terlebih dahulu agar responsif
+        val initialSnapshot = readSnapshot(appContext)
         for (widgetId in appWidgetIds) {
             val options = manager.getAppWidgetOptions(widgetId)
-            manager.updateAppWidget(widgetId, buildLargeRemoteViews(appContext, snapshot, options))
+            manager.updateAppWidget(
+                widgetId,
+                buildLargeRemoteViews(appContext, initialSnapshot, options, allowNetworkFetch = false)
+            )
+        }
+
+        // Ambil lokasi terakhir dari FusedLocationProvider (bila belum ada) & unduh tile peta gelap di background
+        ensureLastKnownLocationThenRefresh(appContext) {
+            tileExecutor.execute {
+                try {
+                    val freshSnapshot = readSnapshot(appContext)
+                    for (widgetId in appWidgetIds) {
+                        val options = manager.getAppWidgetOptions(widgetId)
+                        val views = buildLargeRemoteViews(
+                            appContext,
+                            freshSnapshot,
+                            options,
+                            allowNetworkFetch = true
+                        )
+                        manager.updateAppWidget(widgetId, views)
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    try {
+                        pendingResult?.finish()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
         }
     }
 
-    fun handleToggleTracking(context: Context) {
+    fun handleMapZoomDelta(
+        context: Context,
+        delta: Int,
+        pendingResult: BroadcastReceiver.PendingResult? = null
+    ) {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val currentBias = prefs.getInt("widgetMapZoomBias", 0)
+        val nextBias = (currentBias + delta).coerceIn(-4, 4)
+        prefs.edit().putInt("widgetMapZoomBias", nextBias).apply()
+        updateAllWidgets(appContext, pendingResult)
+    }
+
+    fun handleMapLocateReset(
+        context: Context,
+        pendingResult: BroadcastReceiver.PendingResult? = null
+    ) {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putInt("widgetMapZoomBias", 0).apply()
+        ensureLastKnownLocationThenRefresh(appContext, forceQuery = true) {
+            updateAllWidgets(appContext, pendingResult)
+        }
+    }
+
+    private fun ensureLastKnownLocationThenRefresh(
+        context: Context,
+        forceQuery: Boolean = false,
+        onComplete: () -> Unit
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val hasCoords = prefs.contains("lastLon") && prefs.contains("lastLat")
+        val hasPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+        if (!hasPerm || (hasCoords && !forceQuery)) {
+            onComplete()
+            return
+        }
+
+        try {
+            LocationServices.getFusedLocationProviderClient(context)
+                .lastLocation
+                .addOnSuccessListener { loc ->
+                    if (loc != null && loc.longitude.isFinite() && loc.latitude.isFinite()) {
+                        prefs.edit()
+                            .putFloat("lastLon", loc.longitude.toFloat())
+                            .putFloat("lastLat", loc.latitude.toFloat())
+                            .apply()
+                    }
+                    onComplete()
+                }
+                .addOnFailureListener {
+                    onComplete()
+                }
+        } catch (_: SecurityException) {
+            onComplete()
+        } catch (_: Exception) {
+            onComplete()
+        }
+    }
+
+    fun handleToggleTracking(
+        context: Context,
+        pendingResult: BroadcastReceiver.PendingResult? = null
+    ) {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val isRunning = prefs.contains("activeStart")
@@ -171,9 +311,10 @@ object OdoWidgetUpdater {
                     "autoTracking" to false
                 )
             )
-            updateAllWidgets(appContext)
+            updateAllWidgets(appContext, pendingResult)
         } else {
             if (!hasPerm) {
+                pendingResult?.finish()
                 launchActivityTarget(appContext, NAV_START_TRACKING)
                 return
             }
@@ -198,7 +339,7 @@ object OdoWidgetUpdater {
             } catch (_: Exception) {
                 launchActivityTarget(appContext, NAV_START_TRACKING)
             }
-            updateAllWidgets(appContext)
+            updateAllWidgets(appContext, pendingResult)
         }
     }
 
@@ -273,6 +414,18 @@ object OdoWidgetUpdater {
         val maintMap = parseMaintenance(prefs.getString("widgetMaintenance", null), odoKm)
         val routePoints = resolveBestRoute(prefs, isRunning)
 
+        val lastLon: Double? = if (prefs.contains("lastLon")) {
+            prefs.getFloat("lastLon", 106.82715f).toDouble().takeIf { it.isFinite() }
+        } else {
+            routePoints.lastOrNull()?.first
+        }
+        val lastLat: Double? = if (prefs.contains("lastLat")) {
+            prefs.getFloat("lastLat", -6.17539f).toDouble().takeIf { it.isFinite() }
+        } else {
+            routePoints.lastOrNull()?.second
+        }
+        val mapZoomBias = prefs.getInt("widgetMapZoomBias", 0).coerceIn(-4, 4)
+
         return WidgetStateSnapshot(
             totalMeters = totalMeters,
             useMiles = useMiles,
@@ -283,7 +436,10 @@ object OdoWidgetUpdater {
             hasLocationPermission = hasPerm,
             bikeName = bikeName,
             maintenance = maintMap,
-            routePoints = routePoints
+            routePoints = routePoints,
+            lastLon = lastLon,
+            lastLat = lastLat,
+            mapZoomBias = mapZoomBias
         )
     }
 
@@ -355,7 +511,7 @@ object OdoWidgetUpdater {
     ): List<Pair<Double, Double>> {
         if (isRunning) {
             val activePts = parseRouteCoordinates(prefs.getString("activeRoute", null))
-            if (activePts.size >= 2) return activePts
+            if (activePts.isNotEmpty()) return activePts
         }
         val rawHistory = prefs.getString("history", null)
         if (!rawHistory.isNullOrBlank()) {
@@ -516,7 +672,12 @@ object OdoWidgetUpdater {
         )
         views.setOnClickPendingIntent(
             R.id.widget_small_toggle_area,
-            buildTogglePendingIntent(context, OdoWidgetSmallProvider::class.java, 7103)
+            buildBroadcastPendingIntent(
+                context,
+                OdoWidgetSmallProvider::class.java,
+                ACTION_TOGGLE_TRACKING,
+                7103
+            )
         )
 
         return views
@@ -525,7 +686,8 @@ object OdoWidgetUpdater {
     private fun buildLargeRemoteViews(
         context: Context,
         snapshot: WidgetStateSnapshot,
-        options: Bundle?
+        options: Bundle?,
+        allowNetworkFetch: Boolean
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.odo_widget_large)
         val bgRes = if (snapshot.highContrast) {
@@ -615,7 +777,11 @@ object OdoWidgetUpdater {
             widthDp = mapWidthDp,
             heightDp = mapHeightDp,
             routePoints = snapshot.routePoints,
-            highContrast = snapshot.highContrast
+            lastLon = snapshot.lastLon,
+            lastLat = snapshot.lastLat,
+            zoomBias = snapshot.mapZoomBias,
+            highContrast = snapshot.highContrast,
+            allowNetworkFetch = allowNetworkFetch
         )
         views.setImageViewBitmap(R.id.widget_large_map_image, routeBitmap)
 
@@ -633,7 +799,39 @@ object OdoWidgetUpdater {
         )
         views.setOnClickPendingIntent(
             R.id.widget_large_gps_toggle,
-            buildTogglePendingIntent(context, OdoWidgetLargeProvider::class.java, 7204)
+            buildBroadcastPendingIntent(
+                context,
+                OdoWidgetLargeProvider::class.java,
+                ACTION_TOGGLE_TRACKING,
+                7204
+            )
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_large_map_zoom_in,
+            buildBroadcastPendingIntent(
+                context,
+                OdoWidgetLargeProvider::class.java,
+                ACTION_MAP_ZOOM_IN,
+                7205
+            )
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_large_map_zoom_out,
+            buildBroadcastPendingIntent(
+                context,
+                OdoWidgetLargeProvider::class.java,
+                ACTION_MAP_ZOOM_OUT,
+                7206
+            )
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_large_map_locate,
+            buildBroadcastPendingIntent(
+                context,
+                OdoWidgetLargeProvider::class.java,
+                ACTION_MAP_LOCATE,
+                7207
+            )
         )
 
         return views
@@ -690,12 +888,177 @@ object OdoWidgetUpdater {
         return "Perawatan motor: ${descriptions.joinToString(", ")}. Ketuk untuk detail."
     }
 
+    // Proyeksi Web Mercator Normalized X (0..1)
+    private fun lonToNormX(lon: Double): Double {
+        return ((lon + 180.0) / 360.0).coerceIn(0.0, 1.0)
+    }
+
+    // Proyeksi Web Mercator Normalized Y (0..1)
+    private fun latToNormY(lat: Double): Double {
+        val clamped = lat.coerceIn(-85.05112878, 85.05112878)
+        val rad = Math.toRadians(clamped)
+        val sinLat = sin(rad)
+        val y = 0.5 - ln((1.0 + sinLat) / (1.0 - sinLat)) / (4.0 * PI)
+        return y.coerceIn(0.0, 1.0)
+    }
+
+    private data class WidgetMapCamera(
+        val centerNormX: Double,
+        val centerNormY: Double,
+        val zoom: Int
+    )
+
+    private fun resolveWidgetCamera(
+        routePoints: List<Pair<Double, Double>>,
+        lastLon: Double?,
+        lastLat: Double?,
+        widthPx: Int,
+        heightPx: Int,
+        density: Float,
+        zoomBias: Int
+    ): WidgetMapCamera {
+        val validPts = ArrayList<Pair<Double, Double>>(routePoints.size + 1)
+        validPts.addAll(routePoints)
+        if (validPts.isEmpty() && lastLon != null && lastLat != null) {
+            validPts.add(Pair(lastLon, lastLat))
+        }
+
+        if (validPts.isEmpty()) {
+            // Default Jakarta / Indonesia jika belum ada fix GPS sama sekali
+            val baseZoom = (14 + zoomBias).coerceIn(4, 18)
+            return WidgetMapCamera(
+                centerNormX = lonToNormX(106.827153),
+                centerNormY = latToNormY(-6.175392),
+                zoom = baseZoom
+            )
+        }
+
+        if (validPts.size == 1) {
+            val (lon, lat) = validPts.first()
+            val baseZoom = (15 + zoomBias).coerceIn(4, 18)
+            return WidgetMapCamera(
+                centerNormX = lonToNormX(lon),
+                centerNormY = latToNormY(lat),
+                zoom = baseZoom
+            )
+        }
+
+        var minX = 1.0
+        var maxX = 0.0
+        var minY = 1.0
+        var maxY = 0.0
+        for ((lon, lat) in validPts) {
+            val nx = lonToNormX(lon)
+            val ny = latToNormY(lat)
+            if (nx < minX) minX = nx
+            if (nx > maxX) maxX = nx
+            if (ny < minY) minY = ny
+            if (ny > maxY) maxY = ny
+        }
+
+        val padSide = 16.0 * density
+        val padTop = 20.0 * density
+        val padBottom = 26.0 * density
+        val availW = max(32.0, widthPx - padSide * 2.0)
+        val availH = max(32.0, heightPx - padTop - padBottom)
+        val spanX = max(maxX - minX, 1e-6)
+        val spanY = max(maxY - minY, 1e-6)
+        val targetWorld = min(availW / spanX, availH / spanY)
+        val fittedZoom = floor(ln(targetWorld / 256.0) / ln(2.0)).toInt().coerceIn(10, 16)
+        val finalZoom = (fittedZoom + zoomBias).coerceIn(4, 18)
+
+        // Jika pengguna melakukan zoom-in manual, pusatkan pada posisi motor terakhir
+        val centerNormX = if (zoomBias > 0) {
+            lonToNormX(validPts.last().first)
+        } else {
+            (minX + maxX) / 2.0
+        }
+        val centerNormY = if (zoomBias > 0) {
+            latToNormY(validPts.last().second)
+        } else {
+            (minY + maxY) / 2.0
+        }
+
+        return WidgetMapCamera(
+            centerNormX = centerNormX,
+            centerNormY = centerNormY,
+            zoom = finalZoom
+        )
+    }
+
+    private fun loadOrFetchDarkTile(
+        context: Context,
+        z: Int,
+        x: Int,
+        y: Int,
+        allowNetworkFetch: Boolean
+    ): Bitmap? {
+        val key = "$z/$x/$y"
+        memoryTileCache.get(key)?.let { return it }
+
+        val cacheDir = File(context.cacheDir, "odo_dark_tiles")
+        if (!cacheDir.exists()) {
+            cacheDir.mkdirs()
+        }
+        val diskFile = File(cacheDir, "carto_dark_${z}_${x}_${y}.png")
+        if (diskFile.exists() && diskFile.length() > 64L) {
+            val ageMs = System.currentTimeMillis() - diskFile.lastModified()
+            if (ageMs < 21L * 24L * 3600L * 1000L) {
+                BitmapFactory.decodeFile(diskFile.absolutePath)?.let { bmp ->
+                    memoryTileCache.put(key, bmp)
+                    return bmp
+                }
+            }
+        }
+
+        if (!allowNetworkFetch) return null
+
+        var conn: HttpURLConnection? = null
+        return try {
+            val sub = cartoSubdomains[abs(x + y) % cartoSubdomains.size]
+            val url = URL("https://$sub.basemaps.cartocdn.com/dark_all/$z/$x/$y.png")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 4000
+                instanceFollowRedirects = true
+                setRequestProperty(
+                    "User-Agent",
+                    "MotoOdoWidget/2.2 (Android Motorcycle Telemetry; DarkMapEngine)"
+                )
+            }
+            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.isNotEmpty()) {
+                    try {
+                        diskFile.writeBytes(bytes)
+                    } catch (_: Exception) {
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { bmp ->
+                        memoryTileCache.put(key, bmp)
+                    }
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     fun renderRouteBitmap(
         context: Context,
         widthDp: Int,
         heightDp: Int,
         routePoints: List<Pair<Double, Double>>,
-        highContrast: Boolean
+        lastLon: Double? = null,
+        lastLat: Double? = null,
+        zoomBias: Int = 0,
+        highContrast: Boolean = false,
+        allowNetworkFetch: Boolean = false
     ): Bitmap {
         val density = context.resources.displayMetrics.density.coerceIn(1f, 2.75f)
         val widthPx = (widthDp * density).roundToInt().coerceIn(132, 640)
@@ -718,70 +1081,161 @@ object OdoWidgetUpdater {
         }
         canvas.drawRect(cardRect, bgPaint)
 
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = max(1f, 1f * density)
-            color = COLOR_GRID
-        }
-        val cols = 5
-        for (i in 0..cols) {
-            val xTop = (widthPx.toFloat() / cols) * i - 10f * density
-            val xBottom = xTop + 20f * density
-            canvas.drawLine(xTop, 0f, xBottom, heightPx.toFloat(), gridPaint)
-        }
-        val rows = 3
-        for (j in 1..rows) {
-            val yLeft = (heightPx.toFloat() / (rows + 1)) * j - 4f * density
-            val yRight = yLeft + 9f * density
-            canvas.drawLine(0f, yLeft, widthPx.toFloat(), yRight, gridPaint)
-        }
-
-        val screenPts = projectPointsToScreen(
+        val camera = resolveWidgetCamera(
             routePoints = routePoints,
-            widthPx = widthPx.toFloat(),
-            heightPx = heightPx.toFloat(),
-            density = density
+            lastLon = lastLon,
+            lastLat = lastLat,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            density = density,
+            zoomBias = zoomBias
         )
-        val isPreview = routePoints.size < 2
 
-        if (screenPts.size >= 2) {
-            val routePath = Path().apply {
-                moveTo(screenPts[0].first, screenPts[0].second)
-                for (i in 1 until screenPts.size) {
-                    lineTo(screenPts[i].first, screenPts[i].second)
+        // 1. Gambar Slippy Dark Map Tiles (Carto Dark Matter) dengan Obsidian LUT
+        val z = camera.zoom
+        val maxTiles = 1 shl z
+        val worldPx = 256.0 * maxTiles
+        val centerWorldX = camera.centerNormX * worldPx
+        val centerWorldY = camera.centerNormY * worldPx
+        val minTileX = floor((centerWorldX - widthPx / 2.0) / 256.0).toInt()
+        val maxTileX = floor((centerWorldX + widthPx / 2.0) / 256.0).toInt()
+        val minTileY = floor((centerWorldY - heightPx / 2.0) / 256.0).toInt()
+            .coerceIn(0, maxTiles - 1)
+        val maxTileY = floor((centerWorldY + heightPx / 2.0) / 256.0).toInt()
+            .coerceIn(0, maxTiles - 1)
+
+        val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = obsidianTileColorFilter
+        }
+
+        var allTilesDrawn = true
+        for (ty in minTileY..maxTileY) {
+            for (tx in minTileX..maxTileX) {
+                val wrappedX = ((tx % maxTiles) + maxTiles) % maxTiles
+                val tileBmp = loadOrFetchDarkTile(
+                    context = context,
+                    z = z,
+                    x = wrappedX,
+                    y = ty,
+                    allowNetworkFetch = allowNetworkFetch
+                )
+                val left = (widthPx / 2.0 + (tx * 256.0 - centerWorldX)).toFloat()
+                val top = (heightPx / 2.0 + (ty * 256.0 - centerWorldY)).toFloat()
+                val dstRect = RectF(left, top, left + 256.4f, top + 256.4f)
+                if (tileBmp != null) {
+                    val srcRect = Rect(0, 0, tileBmp.width, tileBmp.height)
+                    canvas.drawBitmap(tileBmp, srcRect, dstRect, tilePaint)
+                } else {
+                    allTilesDrawn = false
                 }
             }
+        }
+
+        // 2. Jika offline / ubin belum terunduh semua, gambar grid takometer halus sebagai fallback
+        if (!allTilesDrawn) {
+            val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = max(1f, 1f * density)
+                color = COLOR_GRID
+                alpha = 150
+            }
+            val cols = 5
+            for (i in 0..cols) {
+                val xTop = (widthPx.toFloat() / cols) * i - 10f * density
+                val xBottom = xTop + 20f * density
+                canvas.drawLine(xTop, 0f, xBottom, heightPx.toFloat(), gridPaint)
+            }
+            val rows = 3
+            for (j in 1..rows) {
+                val yLeft = (heightPx.toFloat() / (rows + 1)) * j - 4f * density
+                val yRight = yLeft + 9f * density
+                canvas.drawLine(0f, yLeft, widthPx.toFloat(), yRight, gridPaint)
+            }
+        }
+
+        // 3. Proyeksikan titik rute atau titik GPS saat ini ke layar
+        val sampled = downsampleRoute(routePoints, 180)
+        val screenPts = ArrayList<Pair<Float, Float>>(sampled.size + 1)
+        for ((lon, lat) in sampled) {
+            val sx = (widthPx / 2.0 + (lonToNormX(lon) * worldPx - centerWorldX)).toFloat()
+            val sy = (heightPx / 2.0 + (latToNormY(lat) * worldPx - centerWorldY)).toFloat()
+            screenPts.add(Pair(sx, sy))
+        }
+        if (screenPts.isEmpty() && lastLon != null && lastLat != null) {
+            val sx = (widthPx / 2.0 + (lonToNormX(lastLon) * worldPx - centerWorldX)).toFloat()
+            val sy = (heightPx / 2.0 + (latToNormY(lastLat) * worldPx - centerWorldY)).toFloat()
+            screenPts.add(Pair(sx, sy))
+        }
+
+        val isPreview = screenPts.isEmpty()
+        val drawPoints = if (isPreview) {
+            listOf(
+                Pair(widthPx * 0.16f, heightPx * 0.78f),
+                Pair(widthPx * 0.36f, heightPx * 0.58f),
+                Pair(widthPx * 0.54f, heightPx * 0.65f),
+                Pair(widthPx * 0.72f, heightPx * 0.44f),
+                Pair(widthPx * 0.84f, heightPx * 0.32f)
+            )
+        } else {
+            screenPts
+        }
+
+        val primaryRouteColor = if (highContrast) COLOR_ACTIVE else COLOR_INFO
+
+        if (drawPoints.size >= 2) {
+            val routePath = Path().apply {
+                moveTo(drawPoints[0].first, drawPoints[0].second)
+                for (i in 1 until drawPoints.size) {
+                    lineTo(drawPoints[i].first, drawPoints[i].second)
+                }
+            }
+
+            // Outer Neon Glow
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 6.2f * density
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = primaryRouteColor
+                alpha = if (isPreview) 55 else 80
+                maskFilter = BlurMaskFilter(3.5f * density, BlurMaskFilter.Blur.NORMAL)
+            }
+            canvas.drawPath(routePath, glowPaint)
+
+            // Crisp Core Vector Line
             val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 2.8f * density
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
-                color = if (highContrast) COLOR_ACTIVE else COLOR_INFO
+                color = primaryRouteColor
                 alpha = if (isPreview) 195 else 255
             }
             canvas.drawPath(routePath, linePaint)
 
-            if (screenPts.size >= 4) {
-                val step = max(1, screenPts.size / 4)
+            if (drawPoints.size >= 4) {
+                val step = max(1, drawPoints.size / 4)
                 val nodeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
-                    color = if (highContrast) COLOR_ACTIVE else COLOR_INFO
+                    color = primaryRouteColor
                 }
                 val nodeCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
                     color = COLOR_BACKGROUND
                 }
                 var idx = step
-                while (idx < screenPts.size - 1) {
-                    val (nx, ny) = screenPts[idx]
+                while (idx < drawPoints.size - 1) {
+                    val (nx, ny) = drawPoints[idx]
                     canvas.drawCircle(nx, ny, 2.8f * density, nodeFill)
                     canvas.drawCircle(nx, ny, 1.2f * density, nodeCenter)
                     idx += step
                 }
             }
+        }
 
-            val (sx, sy) = screenPts.first()
-            val (ex, ey) = screenPts.last()
+        if (drawPoints.isNotEmpty()) {
+            val (sx, sy) = drawPoints.first()
+            val (ex, ey) = drawPoints.last()
 
             val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
@@ -797,16 +1251,28 @@ object OdoWidgetUpdater {
                 color = COLOR_TEXT
             }
 
+            if (drawPoints.size == 1) {
+                // Radar halo untuk kuncian GPS tunggal
+                val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_ACTIVE
+                    alpha = 55
+                }
+                canvas.drawCircle(sx, sy, 12f * density, haloPaint)
+            }
+
             canvas.drawCircle(sx, sy, 4.6f * density, startFill)
             canvas.drawCircle(sx, sy, 4.6f * density, ringPaint)
             canvas.drawCircle(sx, sy, 1.7f * density, coreFill)
 
-            val endFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = COLOR_INFO
+            if (drawPoints.size >= 2) {
+                val endFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_INFO
+                }
+                canvas.drawCircle(ex, ey, 3.8f * density, endFill)
+                canvas.drawCircle(ex, ey, 3.8f * density, ringPaint)
             }
-            canvas.drawCircle(ex, ey, 3.8f * density, endFill)
-            canvas.drawCircle(ex, ey, 3.8f * density, ringPaint)
 
             val pinDrawable = ContextCompat.getDrawable(context, R.drawable.odo_tracking_pin)?.mutate()
             if (pinDrawable != null) {
@@ -824,6 +1290,32 @@ object OdoWidgetUpdater {
             }
         }
 
+        // Badge Level Zoom kecil di sudut kiri atas peta
+        val badgeText = "Z${camera.zoom}"
+        val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0xCC0B1112.toInt()
+        }
+        val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_SECONDARY
+            textSize = 9.2f * density
+            isFakeBoldText = true
+        }
+        val textW = badgeTextPaint.measureText(badgeText)
+        val badgeRect = RectF(
+            6f * density,
+            6f * density,
+            6f * density + textW + 10f * density,
+            6f * density + 16f * density
+        )
+        canvas.drawRoundRect(badgeRect, 6f * density, 6f * density, badgeBgPaint)
+        canvas.drawText(
+            badgeText,
+            badgeRect.left + 5f * density,
+            badgeRect.bottom - 4.2f * density,
+            badgeTextPaint
+        )
+
         canvas.restoreToCount(saveCount)
 
         val strokeW = max(1f, 1f * density)
@@ -837,60 +1329,6 @@ object OdoWidgetUpdater {
         canvas.drawRoundRect(borderRect, cornerPx, cornerPx, borderPaint)
 
         return bitmap
-    }
-
-    private fun projectPointsToScreen(
-        routePoints: List<Pair<Double, Double>>,
-        widthPx: Float,
-        heightPx: Float,
-        density: Float
-    ): List<Pair<Float, Float>> {
-        if (routePoints.size < 2) {
-            return listOf(
-                Pair(widthPx * 0.16f, heightPx * 0.78f),
-                Pair(widthPx * 0.36f, heightPx * 0.58f),
-                Pair(widthPx * 0.54f, heightPx * 0.65f),
-                Pair(widthPx * 0.72f, heightPx * 0.44f),
-                Pair(widthPx * 0.84f, heightPx * 0.32f)
-            )
-        }
-
-        val sampled = downsampleRoute(routePoints, 180)
-        val projected = ArrayList<Pair<Double, Double>>(sampled.size)
-        var minX = Double.POSITIVE_INFINITY
-        var maxX = Double.NEGATIVE_INFINITY
-        var minY = Double.POSITIVE_INFINITY
-        var maxY = Double.NEGATIVE_INFINITY
-
-        for ((lon, lat) in sampled) {
-            val x = Math.toRadians(lon)
-            val latRad = Math.toRadians(lat.coerceIn(-85.0, 85.0))
-            val y = ln(tan(PI / 4.0 + latRad / 2.0))
-            projected.add(Pair(x, y))
-            if (x < minX) minX = x
-            if (x > maxX) maxX = x
-            if (y < minY) minY = y
-            if (y > maxY) maxY = y
-        }
-
-        val padSide = 14f * density
-        val padTop = 23f * density
-        val padBottom = 13f * density
-        val availW = max(16f, widthPx - padSide * 2f).toDouble()
-        val availH = max(16f, heightPx - padTop - padBottom).toDouble()
-        val spanX = max(maxX - minX, 1e-7)
-        val spanY = max(maxY - minY, 1e-7)
-        val scale = min(availW / spanX, availH / spanY)
-        val cx = (minX + maxX) / 2.0
-        val cy = (minY + maxY) / 2.0
-        val centerX = widthPx / 2.0
-        val centerY = padTop + availH / 2.0
-
-        return projected.map { (px, py) ->
-            val sx = (centerX + (px - cx) * scale).toFloat()
-            val sy = (centerY - (py - cy) * scale).toFloat()
-            Pair(sx, sy)
-        }
     }
 
     private fun downsampleRoute(
@@ -928,13 +1366,14 @@ object OdoWidgetUpdater {
         )
     }
 
-    private fun buildTogglePendingIntent(
+    private fun buildBroadcastPendingIntent(
         context: Context,
         providerClass: Class<*>,
+        action: String,
         requestCode: Int
     ): PendingIntent {
         val intent = Intent(context, providerClass).apply {
-            action = ACTION_TOGGLE_TRACKING
+            this.action = action
         }
         return PendingIntent.getBroadcast(
             context,

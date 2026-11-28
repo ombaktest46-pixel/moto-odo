@@ -180,6 +180,10 @@ class MainActivity : FlutterActivity() {
                         payload["activeRoute"] = prefs.getString("activeRoute", "[]") ?: "[]"
                         payload["running"] = isRunning
                         payload["paused"] = isPaused
+                        if (prefs.contains("lastLon") && prefs.contains("lastLat")) {
+                            payload["lastLon"] = prefs.getFloat("lastLon", 106.82715f).toDouble()
+                            payload["lastLat"] = prefs.getFloat("lastLat", -6.17539f).toDouble()
+                        }
                         if (consumedNav != null) {
                             payload["navTarget"] = consumedNav
                         }

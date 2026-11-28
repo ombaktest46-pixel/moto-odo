@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moto_odo/core/app_state.dart';
 import 'package:moto_odo/core/asset_registry.dart';
+import 'package:moto_odo/core/dark_map_engine.dart';
 import 'package:moto_odo/core/formatters.dart';
 import 'package:moto_odo/theme/app_theme.dart';
 import 'package:moto_odo/widgets/animations/fuel_level_anim.dart';
@@ -17,6 +18,7 @@ import 'package:moto_odo/widgets/animations/splash_reveal.dart';
 import 'package:moto_odo/widgets/animations/tracking_indicator.dart';
 import 'package:moto_odo/widgets/odo_bottom_nav.dart';
 import 'package:moto_odo/widgets/odo_illustration_header.dart';
+import 'package:moto_odo/widgets/route_canvas.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -256,6 +258,72 @@ void main() {
       appState.consumePendingMaintenanceSheet();
       expect(appState.pendingOpenMaintenanceSheet, isFalse);
       appState.dispose();
+    });
+  });
+
+  group('Phase 6 Custom Minimalist Dark Map Engine', () {
+    test('Web Mercator projection, inverse, and Ramer-Douglas-Peucker simplification', () {
+      const double lon = 106.827153;
+      const double lat = -6.175392;
+      final double nx = DarkMapViewport.lonToNormX(lon);
+      final double ny = DarkMapViewport.latToNormY(lat);
+      expect(DarkMapViewport.normXToLon(nx), closeTo(lon, 1e-5));
+      expect(DarkMapViewport.normYToLat(ny), closeTo(lat, 1e-5));
+
+      final List<Offset> collinear = <Offset>[
+        const Offset(0, 0),
+        const Offset(10, 0.1),
+        const Offset(20, -0.1),
+        const Offset(30, 0),
+        const Offset(30, 40),
+      ];
+      final List<Offset> simplified =
+          RouteGeometrySimplifier.simplifyScreenPoints(
+        collinear,
+        epsilonPx: 1.0,
+      );
+      expect(simplified.length, 3);
+      expect(simplified.first, const Offset(0, 0));
+      expect(simplified.last, const Offset(30, 40));
+    });
+
+    testWidgets('RouteCanvas renders 4 minimalist dark map modes interactively', (
+      WidgetTester tester,
+    ) async {
+      DarkMapTileProvider.instance.setNetworkDisabledForTests(true);
+      const List<List<double>> sampleRoute = <List<double>>[
+        <double>[106.8200, -6.1800],
+        <double>[106.8240, -6.1770],
+        <double>[106.8271, -6.1753],
+        <double>[106.8310, -6.1720],
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const Scaffold(
+            body: RouteCanvas(
+              points: sampleRoute,
+              height: 220.0,
+              interactive: true,
+              headingDeg: 45.0,
+              activeProgressFraction: 0.5,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Gelap Minimalis'), findsOneWidget);
+      await tester.tap(find.byTooltip('Ganti mode peta gelap'));
+      await tester.pump();
+      expect(find.textContaining('Heatmap Kecepatan'), findsOneWidget);
+      await tester.tap(find.byTooltip('Ganti mode peta gelap'));
+      await tester.pump();
+      expect(find.textContaining('AMOLED Pekat'), findsOneWidget);
+      await tester.tap(find.byTooltip('Ganti mode peta gelap'));
+      await tester.pump();
+      expect(find.textContaining('Kanvas Offline'), findsOneWidget);
     });
   });
 }

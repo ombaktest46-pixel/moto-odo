@@ -2,12 +2,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/asset_registry.dart';
+import '../../core/dark_map_engine.dart';
 import '../../core/formatters.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/animations/odo_lottie_pulse.dart';
 import '../../widgets/animations/speed_gauge_anim.dart';
 import '../../widgets/odo_empty_state.dart';
 import '../../widgets/odo_svg_icon.dart';
+import '../../widgets/route_canvas.dart';
+import 'full_map_sheet.dart';
 
 Future<void> showCockpitSheet(BuildContext context, AppState state) {
   return showModalBottomSheet<void>(
@@ -19,13 +22,22 @@ Future<void> showCockpitSheet(BuildContext context, AppState state) {
   );
 }
 
-class CockpitSheet extends StatelessWidget {
+class CockpitSheet extends StatefulWidget {
   const CockpitSheet({
     super.key,
     required this.state,
   });
 
   final AppState state;
+
+  @override
+  State<CockpitSheet> createState() => _CockpitSheetState();
+}
+
+class _CockpitSheetState extends State<CockpitSheet> {
+  bool _showDarkMapHud = false;
+
+  AppState get state => widget.state;
 
   String _cardinalDirection(double deg) {
     final double norm = ((deg % 360.0) + 360.0) % 360.0;
@@ -163,7 +175,29 @@ class CockpitSheet extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.s16),
+                  const SizedBox(height: AppSpacing.s12),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: _CockpitViewSwitchChip(
+                          iconAsset: AssetRegistry.statSpeed,
+                          label: 'Takometer',
+                          selected: !_showDarkMapHud,
+                          onTap: () => setState(() => _showDarkMapHud = false),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s8),
+                      Expanded(
+                        child: _CockpitViewSwitchChip(
+                          iconAsset: AssetRegistry.mapCanvas,
+                          label: 'Peta Gelap & HUD',
+                          selected: _showDarkMapHud,
+                          onTap: () => setState(() => _showDarkMapHud = true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.s12),
                   if (!state.locationPermissionGranted && !state.isRunning)
                     Container(
                       margin: const EdgeInsets.only(bottom: AppSpacing.s12),
@@ -239,58 +273,141 @@ class CockpitSheet extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: AppSpacing.s12),
-                        SpeedGaugeAnim(
-                          speedKmh: state.speedKmh,
-                          maxSpeedKmh: 160.0,
-                          alertSpeedKmh: state.settings.speedAlertKmh,
-                          reduceMotion: reduceMotion,
-                          size: 244.0,
-                          center: Column(
-                            mainAxisSize: MainAxisSize.min,
+                        if (_showDarkMapHud) ...<Widget>[
+                          Stack(
                             children: <Widget>[
-                              Text(
-                                OdoFormatters.formatDecimal(
-                                  displaySpeed,
-                                  decimals: 0,
-                                ),
-                                style: AppTypography.speedometerHero.copyWith(
-                                  color: overSpeedAlert
-                                      ? AppColors.danger
-                                      : AppColors.text,
+                              RouteCanvas(
+                                points: state.isRunning &&
+                                        state.activeRoute.isNotEmpty
+                                    ? state.activeRoute
+                                    : state.latestSparklineRoute,
+                                height: 244.0,
+                                interactive: true,
+                                showPreviewWhenEmpty: true,
+                                followLatestPoint: state.isRunning,
+                                headingDeg: state.headingDeg,
+                                fallbackCenterLon: state.lastLon,
+                                fallbackCenterLat: state.lastLat,
+                                initialDarkMode: DarkMapMode.minimalistDark,
+                                onExpandFullMap: () => showFullMapSheet(
+                                  context,
+                                  state: state,
+                                  title: 'Live Cockpit • Peta Gelap',
+                                  followLive: true,
                                 ),
                               ),
-                              Text(
-                                miles ? 'mph' : 'km/j',
-                                style: AppTypography.titleMedium.copyWith(
-                                  color: AppColors.secondary,
+                              Positioned(
+                                left: 10.0,
+                                bottom: 28.0,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12.0,
+                                      vertical: 8.0,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.alpha(
+                                        AppColors.background,
+                                        0.86,
+                                      ),
+                                      borderRadius: AppRadius.tileBorder,
+                                      border: Border.all(
+                                        color: overSpeedAlert
+                                            ? AppColors.danger
+                                            : AppColors.subtleBorder,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: <Widget>[
+                                        Text(
+                                          OdoFormatters.formatDecimal(
+                                            displaySpeed,
+                                            decimals: 0,
+                                          ),
+                                          style: AppTypography.headlineMedium
+                                              .copyWith(
+                                            fontSize: 30.0,
+                                            height: 1.0,
+                                            color: overSpeedAlert
+                                                ? AppColors.danger
+                                                : AppColors.text,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4.0),
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 3.0),
+                                          child: Text(
+                                            miles ? 'mph' : 'km/j',
+                                            style: AppTypography.labelSmall
+                                                .copyWith(
+                                              color: AppColors.secondary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                              if (overSpeedAlert) ...<Widget>[
-                                const SizedBox(height: AppSpacing.s4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.s8,
-                                    vertical: 2.0,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.alpha(
-                                      AppColors.danger,
-                                      0.2,
-                                    ),
-                                    borderRadius: AppRadius.pillBorder,
-                                  ),
-                                  child: Text(
-                                    'MELEBIHI BATAS',
-                                    style: AppTypography.labelSmall.copyWith(
-                                      color: AppColors.danger,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
                             ],
                           ),
-                        ),
+                        ] else
+                          SpeedGaugeAnim(
+                            speedKmh: state.speedKmh,
+                            maxSpeedKmh: 160.0,
+                            alertSpeedKmh: state.settings.speedAlertKmh,
+                            reduceMotion: reduceMotion,
+                            size: 244.0,
+                            center: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  OdoFormatters.formatDecimal(
+                                    displaySpeed,
+                                    decimals: 0,
+                                  ),
+                                  style: AppTypography.speedometerHero.copyWith(
+                                    color: overSpeedAlert
+                                        ? AppColors.danger
+                                        : AppColors.text,
+                                  ),
+                                ),
+                                Text(
+                                  miles ? 'mph' : 'km/j',
+                                  style: AppTypography.titleMedium.copyWith(
+                                    color: AppColors.secondary,
+                                  ),
+                                ),
+                                if (overSpeedAlert) ...<Widget>[
+                                  const SizedBox(height: AppSpacing.s4),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.s8,
+                                      vertical: 2.0,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.alpha(
+                                        AppColors.danger,
+                                        0.2,
+                                      ),
+                                      borderRadius: AppRadius.pillBorder,
+                                    ),
+                                    child: Text(
+                                      'MELEBIHI BATAS',
+                                      style: AppTypography.labelSmall.copyWith(
+                                        color: AppColors.danger,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
                         const SizedBox(height: AppSpacing.s12),
                         if (!state.isRunning)
                           SizedBox(
@@ -464,6 +581,69 @@ class CockpitSheet extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+class _CockpitViewSwitchChip extends StatelessWidget {
+  const _CockpitViewSwitchChip({
+    required this.iconAsset,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String iconAsset;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primary : AppColors.surface,
+      borderRadius: AppRadius.tileBorder,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadius.tileBorder,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 42.0),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s12,
+            vertical: 8.0,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: AppRadius.tileBorder,
+            border: Border.all(
+              color: selected
+                  ? AppColors.alpha(AppColors.active, 0.45)
+                  : AppColors.subtleBorder,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              OdoSvgIcon(
+                iconAsset,
+                size: 16.0,
+                color: selected ? AppColors.text : AppColors.secondary,
+              ),
+              const SizedBox(width: 6.0),
+              Flexible(
+                child: Text(
+                  label,
+                  style: AppTypography.labelMedium.copyWith(
+                    color: selected ? AppColors.text : AppColors.secondary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

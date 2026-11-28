@@ -12,7 +12,13 @@ class OdoWidgetLargeProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        OdoWidgetUpdater.updateLargeWidgets(context, appWidgetManager, appWidgetIds)
+        val pendingResult = goAsync()
+        OdoWidgetUpdater.updateLargeWidgets(
+            context,
+            appWidgetManager,
+            appWidgetIds,
+            pendingResult
+        )
     }
 
     override fun onEnabled(context: Context) {
@@ -34,10 +40,24 @@ class OdoWidgetLargeProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         when (intent.action) {
             OdoWidgetUpdater.ACTION_TOGGLE_TRACKING -> {
-                OdoWidgetUpdater.handleToggleTracking(context)
+                val pendingResult = goAsync()
+                OdoWidgetUpdater.handleToggleTracking(context, pendingResult)
             }
             OdoWidgetUpdater.ACTION_REFRESH -> {
-                OdoWidgetUpdater.updateAllWidgets(context)
+                val pendingResult = goAsync()
+                OdoWidgetUpdater.updateAllWidgets(context, pendingResult)
+            }
+            OdoWidgetUpdater.ACTION_MAP_ZOOM_IN -> {
+                val pendingResult = goAsync()
+                OdoWidgetUpdater.handleMapZoomDelta(context, +1, pendingResult)
+            }
+            OdoWidgetUpdater.ACTION_MAP_ZOOM_OUT -> {
+                val pendingResult = goAsync()
+                OdoWidgetUpdater.handleMapZoomDelta(context, -1, pendingResult)
+            }
+            OdoWidgetUpdater.ACTION_MAP_LOCATE -> {
+                val pendingResult = goAsync()
+                OdoWidgetUpdater.handleMapLocateReset(context, pendingResult)
             }
         }
     }

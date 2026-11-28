@@ -7,6 +7,7 @@ import '../widgets/odo_empty_state.dart';
 import '../widgets/odo_illustration_header.dart';
 import '../widgets/odo_svg_icon.dart';
 import '../widgets/route_canvas.dart';
+import 'sheets/full_map_sheet.dart';
 import 'sheets/trip_detail_sheet.dart';
 
 enum _HistoryFilter {
@@ -367,6 +368,21 @@ class _HistoryTabState extends State<HistoryTab> {
             points: selectedTrip!.route,
             height: AppLayout.mapCardHeight,
             interactive: true,
+            fallbackCenterLon: widget.state.lastLon,
+            fallbackCenterLat: widget.state.lastLat,
+            onExpandFullMap: () => showFullMapSheet(
+              context,
+              state: widget.state,
+              customRoute: selectedTrip!.route,
+              title: selectedTrip.title.isNotEmpty
+                  ? selectedTrip.title
+                  : OdoFormatters.formatTripDate(selectedTrip.startTime),
+              subtitle: OdoFormatters.formatDistance(
+                selectedTrip.distanceMeters,
+                miles: miles,
+                decimals: 2,
+              ),
+            ),
           ),
           const SizedBox(height: AppSpacing.s16),
           Row(

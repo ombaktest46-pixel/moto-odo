@@ -654,6 +654,8 @@ class AppState extends ChangeNotifier {
   bool _isRunning = false;
   bool _isPaused = false;
   bool _locationPermissionGranted = false;
+  double? _lastLon;
+  double? _lastLat;
   List<List<double>> _activeRoute = <List<double>>[];
 
   List<TripRecord> _trips = <TripRecord>[];
@@ -684,6 +686,32 @@ class AppState extends ChangeNotifier {
   bool get isRunning => _isRunning;
   bool get isPaused => _isPaused;
   bool get locationPermissionGranted => _locationPermissionGranted;
+  double? get lastLon {
+    if (_activeRoute.isNotEmpty && _activeRoute.last.length >= 2) {
+      return _activeRoute.last[0];
+    }
+    if (_lastLon != null) return _lastLon;
+    for (final TripRecord t in _trips) {
+      if (t.route.isNotEmpty && t.route.last.length >= 2) {
+        return t.route.last[0];
+      }
+    }
+    return null;
+  }
+
+  double? get lastLat {
+    if (_activeRoute.isNotEmpty && _activeRoute.last.length >= 2) {
+      return _activeRoute.last[1];
+    }
+    if (_lastLat != null) return _lastLat;
+    for (final TripRecord t in _trips) {
+      if (t.route.isNotEmpty && t.route.last.length >= 2) {
+        return t.route.last[1];
+      }
+    }
+    return null;
+  }
+
   List<List<double>> get activeRoute => _activeRoute;
 
   List<TripRecord> get trips => List<TripRecord>.unmodifiable(_trips);
@@ -1077,6 +1105,18 @@ class AppState extends ChangeNotifier {
     if (event.containsKey('activeRoute') && event['activeRoute'] is String) {
       _activeRoute = _parseRouteString(event['activeRoute'] as String);
     }
+    if (event.containsKey('lastLon') && event['lastLon'] is num) {
+      final double lon = (event['lastLon'] as num).toDouble();
+      if (lon.isFinite && lon >= -180.0 && lon <= 180.0) {
+        _lastLon = lon;
+      }
+    }
+    if (event.containsKey('lastLat') && event['lastLat'] is num) {
+      final double lat = (event['lastLat'] as num).toDouble();
+      if (lat.isFinite && lat >= -90.0 && lat <= 90.0) {
+        _lastLat = lat;
+      }
+    }
     if (event['navTarget'] is String) {
       _applyWidgetNavTarget(event['navTarget'] as String);
     }
@@ -1148,6 +1188,18 @@ class AppState extends ChangeNotifier {
       final String? activeRouteRaw = snap['activeRoute'] as String?;
       if (activeRouteRaw != null) {
         _activeRoute = _parseRouteString(activeRouteRaw);
+      }
+      if (snap['lastLon'] is num) {
+        final double lon = (snap['lastLon'] as num).toDouble();
+        if (lon.isFinite && lon >= -180.0 && lon <= 180.0) {
+          _lastLon = lon;
+        }
+      }
+      if (snap['lastLat'] is num) {
+        final double lat = (snap['lastLat'] as num).toDouble();
+        if (lat.isFinite && lat >= -90.0 && lat <= 90.0) {
+          _lastLat = lat;
+        }
       }
       if (snap['running'] is bool) {
         _isRunning = snap['running'] as bool;

@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
@@ -18,6 +20,8 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="com.motoodo.app.ACTION_WIDGET_TOGGLE_TRACKING"/>
+                <action android:name="com.motoodo.app.ACTION_WIDGET_REFRESH"/>
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -29,6 +33,11 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="com.motoodo.app.ACTION_WIDGET_TOGGLE_TRACKING"/>
+                <action android:name="com.motoodo.app.ACTION_WIDGET_REFRESH"/>
+                <action android:name="com.motoodo.app.ACTION_WIDGET_MAP_ZOOM_IN"/>
+                <action android:name="com.motoodo.app.ACTION_WIDGET_MAP_ZOOM_OUT"/>
+                <action android:name="com.motoodo.app.ACTION_WIDGET_MAP_LOCATE"/>
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

@@ -332,6 +332,10 @@ class _SparklineCard extends StatelessWidget {
         points: state.latestSparklineRoute,
         height: AppLayout.heroRowMinHeight,
         showPreviewWhenEmpty: true,
+        followLatestPoint: state.isRunning,
+        headingDeg: state.isRunning ? state.headingDeg : null,
+        fallbackCenterLon: state.lastLon,
+        fallbackCenterLat: state.lastLat,
         borderRadius: AppRadius.panelBorder,
         onTap: () {
           if (state.isRunning) {

@@ -285,6 +285,29 @@ class TelemetryService : Service(), SensorEventListener {
         if (location.hasBearing()) {
             heading = location.bearing.toDouble()
         }
+        val lon = location.longitude
+        val lat = location.latitude
+        if (lon.isFinite() && lat.isFinite()) {
+            val hadFirstPoint = route.length() > 0
+            if (!hadFirstPoint) {
+                route.put(JSONArray(listOf(lon, lat)))
+            }
+            prefs.edit()
+                .putFloat("lastLon", lon.toFloat())
+                .putFloat("lastLat", lat.toFloat())
+                .putString("activeRoute", route.toString())
+                .apply()
+            sink?.success(
+                mapOf(
+                    "lastLon" to lon,
+                    "lastLat" to lat,
+                    "activeRoute" to route.toString()
+                )
+            )
+            if (!hadFirstPoint) {
+                maybeRefreshWidgets(force = true)
+            }
+        }
         if (paused) {
             speed = 0.0
             previous = location
@@ -311,12 +334,20 @@ class TelemetryService : Service(), SensorEventListener {
             }
             route.put(JSONArray(listOf(location.longitude, location.latitude)))
             editor.putString("activeRoute", route.toString())
+                .putFloat("lastLon", location.longitude.toFloat())
+                .putFloat("lastLat", location.latitude.toFloat())
                 .putLong("activeStart", started)
                 .putBoolean("activePaused", false)
                 .putFloat("activeDistance", distance.toFloat())
                 .putFloat("activeTop", max(top, speed).toFloat())
                 .apply()
-            sink?.success(mapOf("activeRoute" to route.toString()))
+            sink?.success(
+                mapOf(
+                    "activeRoute" to route.toString(),
+                    "lastLon" to location.longitude,
+                    "lastLat" to location.latitude
+                )
+            )
             maybeRefreshWidgets()
         }
         top = max(top, speed)

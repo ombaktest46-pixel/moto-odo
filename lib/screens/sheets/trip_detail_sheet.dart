@@ -6,6 +6,7 @@ import '../../core/formatters.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/odo_svg_icon.dart';
 import '../../widgets/route_canvas.dart';
+import 'full_map_sheet.dart';
 
 Future<void> showTripDetailSheet(
   BuildContext context,
@@ -41,6 +42,7 @@ class TripDetailSheet extends StatefulWidget {
 class _TripDetailSheetState extends State<TripDetailSheet> {
   late TripRecord _trip;
   bool _expandedMap = false;
+  double? _replayProgress;
 
   @override
   void initState() {
@@ -175,6 +177,10 @@ class _TripDetailSheetState extends State<TripDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final bool miles = widget.state.settings.useMiles;
+    final bool hasRoute = _trip.route.length >= 2;
+    final String resolvedTitle = _trip.title.isEmpty
+        ? OdoFormatters.formatTripDate(_trip.startTime)
+        : _trip.title;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -201,9 +207,7 @@ class _TripDetailSheetState extends State<TripDetailSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        _trip.title.isEmpty
-                            ? OdoFormatters.formatTripDate(_trip.startTime)
-                            : _trip.title,
+                        resolvedTitle,
                         style: AppTypography.titleLarge.copyWith(fontSize: 18.0),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -236,9 +240,77 @@ class _TripDetailSheetState extends State<TripDetailSheet> {
             const SizedBox(height: AppSpacing.s16),
             RouteCanvas(
               points: _trip.route,
-              height: _expandedMap ? 276.0 : 188.0,
+              height: _expandedMap ? 284.0 : 196.0,
               interactive: true,
+              activeProgressFraction: _replayProgress,
+              onExpandFullMap: () => showFullMapSheet(
+                context,
+                state: widget.state,
+                customRoute: _trip.route,
+                title: resolvedTitle,
+                subtitle:
+                    '${OdoFormatters.formatDistance(_trip.distanceMeters, miles: miles, decimals: 2)} • ${OdoFormatters.formatDurationClock(_trip.duration)}',
+              ),
             ),
+            if (hasRoute) ...<Widget>[
+              const SizedBox(height: AppSpacing.s8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.s12,
+                  vertical: 6.0,
+                ),
+                decoration: AppDecorations.surfaceTile(
+                  borderRadius: AppRadius.tileBorder,
+                ),
+                child: Row(
+                  children: <Widget>[
+                    const OdoSvgIcon(
+                      AssetRegistry.trackPin,
+                      size: 16.0,
+                      color: AppColors.accent,
+                    ),
+                    const SizedBox(width: 6.0),
+                    Text(
+                      'Replay Rute',
+                      style: AppTypography.labelSmall.copyWith(
+                        color: AppColors.secondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 3.0,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 7.0,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 14.0,
+                          ),
+                        ),
+                        child: Slider(
+                          value: (_replayProgress ?? 1.0).clamp(0.0, 1.0),
+                          onChanged: (double v) {
+                            setState(() => _replayProgress = v);
+                          },
+                        ),
+                      ),
+                    ),
+                    Text(
+                      OdoFormatters.formatDistance(
+                        _trip.distanceMeters * (_replayProgress ?? 1.0),
+                        miles: miles,
+                        decimals: 1,
+                      ),
+                      style: AppTypography.numericSmall.copyWith(
+                        fontSize: 12.0,
+                        color: AppColors.text,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.s12),
             Container(
               padding: const EdgeInsets.all(AppSpacing.s16),
@@ -269,6 +341,15 @@ class _TripDetailSheetState extends State<TripDetailSheet> {
                       label: 'Rata-rata',
                       value: OdoFormatters.formatSpeed(
                         _trip.avgSpeedKmh,
+                        miles: miles,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _DetailMetric(
+                      label: 'Maksimum',
+                      value: OdoFormatters.formatSpeed(
+                        _trip.topSpeedKmh,
                         miles: miles,
                       ),
                     ),
