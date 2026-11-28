@@ -1,0 +1,3 @@
+-keep class com.motoodo.app.** { *; }
+-keep class io.flutter.** { *; }
+-dontwarn io.flutter.embedding.**

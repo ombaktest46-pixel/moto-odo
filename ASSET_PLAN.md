@@ -323,16 +323,16 @@ lib/
 Checklist ini dirancang modular agar pengerjaan dapat dieksekusi, diverifikasi, dan dilanjutkan per fase kapan saja:
 
 ### Phase 1 — Hygiene Build, `pubspec.yaml`, & Resource Native Android
-- [ ] Rapikan daftar `assets:` di `pubspec.yaml`: kecualikan `assets/references/`, `assets/android/`, seluruh subfolder `.kt` di `assets/animations/*/`, serta file `.md` dan `.sh`.
-- [ ] Pastikan seluruh aset fungsional Flutter terdaftar eksplisit (5 ilustrasi WebP, 6 branding SVG, 2 Lottie JSON, 63 ikon SVG + `index.json`, 6 empty-state SVG + `copy-id.json`, 2 font TTF + 2 lisensi OFL, `maplibre-route-overlay.json` + `route-preview.svg`, `colors.json`, `tokens.json`, `manifest.json`).
-- [ ] Hapus 5 file duplikat `android/app/src/main/res/drawable-nodpi/odo_*.webp` (~604 KB) agar tidak membengkakkan ukuran APK.
-- [ ] Regenerasi `mipmap-*dpi/ic_launcher.png` dari `assets/branding/app_icon.svg` dan selaraskan `odo_splash_theme.xml` + `styles.xml` + `MainActivity.kt` (`installSplashScreen()`).
-- [ ] Buat `lib/core/asset_registry.dart` yang memetakan konstanta seluruh aset fungsional (0 aset yatim/terlewat).
+- [x] Rapikan daftar `assets:` di `pubspec.yaml`: kecualikan `assets/references/`, `assets/android/`, seluruh subfolder `.kt` di `assets/animations/*/`, serta file `.md` dan `.sh`.
+- [x] Pastikan seluruh aset fungsional Flutter terdaftar eksplisit (5 ilustrasi WebP, 6 branding SVG, 2 Lottie JSON, 63 ikon SVG + `index.json`, 6 empty-state SVG + `copy-id.json`, 2 font TTF + 2 lisensi OFL, `maplibre-route-overlay.json` + `route-preview.svg`, `colors.json`, `tokens.json`, `manifest.json`).
+- [x] Hapus 5 file duplikat `android/app/src/main/res/drawable-nodpi/odo_*.webp` (~604 KB) agar tidak membengkakkan ukuran APK.
+- [x] Regenerasi `mipmap-*dpi/ic_launcher.png` dari `assets/branding/app_icon.svg` dan selaraskan `odo_splash_theme.xml` + `styles.xml` + `MainActivity.kt` (`installSplashScreen()`).
+- [x] Buat `lib/core/asset_registry.dart` yang memetakan konstanta seluruh aset fungsional (0 aset yatim/terlewat).
 
 ### Phase 2 — Design System, Animasi Porting 1:1, & Komponen Fondasi UI
-- [ ] Selaraskan `lib/theme/app_theme.dart` dan `lib/core/formatters.dart` (format angka `id_ID` koma desimal `510,3 km`, tabular numerals `tnum`, responsif terhadap `textScaler`).
-- [ ] Implementasikan ke-8 widget animasi hasil porting `.kt` (`SplashReveal`, `SplashLogoSequence`, `OdometerRollAnim`, `SpeedGaugeAnim`, `FuelLevelAnim`, `ServiceAlertPulse`, `TrackingIndicator`, `OdoPageTransition`) + integrasi 2 Lottie (`splash_pulse.json`, `cockpit_radar.json`) dengan dukungan penuh `reduceMotion`.
-- [ ] Bangun komponen bersama: `OdoIllustrationHeader` (full-bleed dari atas layar + gradasi gelap halus), `OdoBottomNav` (4 tab pill hijau), `OdoSvgIcon`, `OdoEmptyState` (terhubung ke `copy-id.json`), dan `RouteCanvas` (berbasis `maplibre-route-overlay.json` + `route-preview.svg`).
+- [x] Selaraskan `lib/theme/app_theme.dart` dan `lib/core/formatters.dart` (format angka `id_ID` koma desimal `510,3 km`, tabular numerals `tnum`, responsif terhadap `textScaler`).
+- [x] Implementasikan ke-8 widget animasi hasil porting `.kt` (`SplashReveal`, `SplashLogoSequence`, `OdometerRollAnim`, `SpeedGaugeAnim`, `FuelLevelAnim`, `ServiceAlertPulse`, `TrackingIndicator`, `OdoPageTransition`) + integrasi 2 Lottie (`splash_pulse.json`, `cockpit_radar.json`) dengan dukungan penuh `reduceMotion`.
+- [x] Bangun komponen bersama: `OdoIllustrationHeader` (full-bleed dari atas layar + gradasi gelap halus), `OdoBottomNav` (4 tab pill hijau), `OdoSvgIcon`, `OdoEmptyState` (terhubung ke `copy-id.json`), dan `RouteCanvas` (berbasis `maplibre-route-overlay.json` + `route-preview.svg`).
 
 ### Phase 3 — Implementasi Splash Screen, Dashboard (Tab 1), & Live Cockpit
 - [ ] Bangun `SplashScreen` sesuai mockup (`splash.webp` full-bleed, `logo.svg` + wordmark di area langit aman, `SplashReveal` + `SplashLogoSequence` + `splash_pulse.json`, indikator bawah).

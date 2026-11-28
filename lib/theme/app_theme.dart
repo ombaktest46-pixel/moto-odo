@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class AppColors {
   AppColors._();
@@ -19,6 +20,8 @@ class AppColors {
 
   static const Color glassSurface = Color(0xEB0F1A1A);
   static const Color subtleBorder = Color(0x1AF1F5F4);
+  static const Color mapGridLine = Color(0xFF1E3234);
+  static const Color warmRoad = Color(0xFFF0C285);
 
   static Color alpha(Color color, double opacity) {
     final int a = (opacity.clamp(0.0, 1.0) * 255).round();
@@ -64,7 +67,14 @@ class AppMotion {
 
   static const Duration press = Duration(milliseconds: 120);
   static const Duration page = Duration(milliseconds: 220);
+  static const Duration gauge = Duration(milliseconds: 280);
+  static const Duration fuel = Duration(milliseconds: 400);
+  static const Duration odometer = Duration(milliseconds: 450);
   static const Duration splash = Duration(milliseconds: 650);
+
+  static bool shouldReduce(BuildContext context, {bool userPreference = false}) {
+    return userPreference || MediaQuery.disableAnimationsOf(context);
+  }
 }
 
 class AppLayout {
@@ -74,9 +84,20 @@ class AppLayout {
   static const double gap = 8.0;
   static const double headerHeight = 144.0;
   static const double subHeaderHeight = 120.0;
+  static const double heroRowMinHeight = 152.0;
   static const double maintenanceTileHeight = 64.0;
+  static const double weeklyCardMinHeight = 104.0;
+  static const double mapCardHeight = 144.0;
+  static const double chartCardHeight = 144.0;
   static const double bottomNavHeight = 64.0;
   static const double settingsRowMinHeight = 60.0;
+  static const double tripRowMinHeight = 64.0;
+
+  static bool useVerticalStack(BuildContext context) {
+    final double width = MediaQuery.sizeOf(context).width;
+    final double scaledBody = MediaQuery.textScalerOf(context).scale(14.0);
+    return width < 330.0 || scaledBody >= 18.0;
+  }
 }
 
 class AppTypography {
@@ -153,8 +174,8 @@ class AppTypography {
     fontFamily: uiFontFamily,
     fontWeight: FontWeight.w600,
     fontVariations: <FontVariation>[FontVariation('wght', 600)],
-    fontSize: 16.0,
-    height: 22.0 / 16.0,
+    fontSize: 15.0,
+    height: 21.0 / 15.0,
     color: AppColors.text,
   );
 
@@ -217,11 +238,60 @@ class AppTypography {
       );
 }
 
+class AppDecorations {
+  AppDecorations._();
+
+  static BoxDecoration glassPanel({
+    BorderRadius? borderRadius,
+    Color? borderColor,
+    Color? fillColor,
+  }) {
+    return BoxDecoration(
+      color: fillColor ?? AppColors.glassSurface,
+      borderRadius: borderRadius ?? AppRadius.panelBorder,
+      border: Border.all(
+        color: borderColor ?? AppColors.subtleBorder,
+        width: 1.0,
+      ),
+    );
+  }
+
+  static BoxDecoration surfaceTile({
+    BorderRadius? borderRadius,
+    Color? borderColor,
+    Color? fillColor,
+  }) {
+    return BoxDecoration(
+      color: fillColor ?? AppColors.surface,
+      borderRadius: borderRadius ?? AppRadius.tileBorder,
+      border: Border.all(
+        color: borderColor ?? AppColors.subtleBorder,
+        width: 1.0,
+      ),
+    );
+  }
+}
+
 class AppTheme {
   AppTheme._();
 
-  static ThemeData get darkTheme {
-    const ColorScheme scheme = ColorScheme(
+  static const SystemUiOverlayStyle overlayStyle = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+    systemNavigationBarColor: AppColors.background,
+    systemNavigationBarIconBrightness: Brightness.light,
+  );
+
+  static ThemeData get darkTheme => buildTheme();
+
+  static ThemeData buildTheme({bool highContrast = false}) {
+    final Color borderColor = highContrast
+        ? AppColors.alpha(AppColors.text, 0.24)
+        : AppColors.subtleBorder;
+    final Color surfaceColor = highContrast ? const Color(0xFF122021) : AppColors.surface;
+
+    final ColorScheme scheme = ColorScheme(
       brightness: Brightness.dark,
       primary: AppColors.primary,
       onPrimary: AppColors.text,
@@ -235,10 +305,10 @@ class AppTheme {
       onTertiary: AppColors.background,
       error: AppColors.danger,
       onError: AppColors.text,
-      surface: AppColors.surface,
+      surface: surfaceColor,
       onSurface: AppColors.text,
       onSurfaceVariant: AppColors.secondary,
-      outline: AppColors.subtleBorder,
+      outline: borderColor,
       outlineVariant: AppColors.muted,
     );
 
@@ -257,10 +327,11 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        systemOverlayStyle: overlayStyle,
         titleTextStyle: AppTypography.titleLarge,
       ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.subtleBorder,
+      dividerTheme: DividerThemeData(
+        color: borderColor,
         thickness: 1.0,
         space: 1.0,
       ),
@@ -282,7 +353,7 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.text,
           minimumSize: const Size(AppSpacing.minTouchTarget, AppSpacing.minTouchTarget),
-          side: const BorderSide(color: AppColors.subtleBorder, width: 1.0),
+          side: BorderSide(color: borderColor, width: 1.0),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.s16,
             vertical: AppSpacing.s12,
@@ -294,16 +365,17 @@ class AppTheme {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
           if (states.contains(WidgetState.selected)) {
-            return AppColors.active;
+            return AppColors.text;
           }
           return AppColors.muted;
         }),
         trackColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
           if (states.contains(WidgetState.selected)) {
-            return AppColors.primary;
+            return AppColors.active;
           }
           return AppColors.surface2;
         }),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: AppColors.active,
@@ -326,11 +398,11 @@ class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: AppRadius.smallBorder,
-          borderSide: const BorderSide(color: AppColors.subtleBorder),
+          borderSide: BorderSide(color: borderColor),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: AppRadius.smallBorder,
-          borderSide: const BorderSide(color: AppColors.subtleBorder),
+          borderSide: BorderSide(color: borderColor),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.smallBorder,
@@ -346,14 +418,25 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: AppRadius.tileBorder),
         behavior: SnackBarBehavior.floating,
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.surface,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: surfaceColor,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
+        modalBackgroundColor: surfaceColor,
+        shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(AppRadius.panel),
           ),
         ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surfaceColor,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.panelBorder,
+          side: BorderSide(color: borderColor),
+        ),
+        titleTextStyle: AppTypography.titleLarge,
+        contentTextStyle: AppTypography.bodyMedium,
       ),
     );
   }

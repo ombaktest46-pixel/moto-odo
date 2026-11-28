@@ -25,18 +25,22 @@ flutter:
 
   assets:
     - assets/manifest.json
-    - assets/design-tokens/
-    - assets/animations/
-    - assets/animations/fuel/
-    - assets/animations/maintenance/
-    - assets/animations/odometer/
-    - assets/animations/speed/
-    - assets/animations/splash/
-    - assets/animations/tracking/
-    - assets/animations/transitions/
-    - assets/branding/
-    - assets/empty-states/
-    - assets/icons/
+    - assets/design-tokens/colors.json
+    - assets/design-tokens/tokens.json
+    - assets/illustrations/splash.webp
+    - assets/illustrations/dashboard.webp
+    - assets/illustrations/history.webp
+    - assets/illustrations/statistics.webp
+    - assets/illustrations/settings.webp
+    - assets/branding/logo.svg
+    - assets/branding/logo_monochrome.svg
+    - assets/branding/wordmark_horizontal.svg
+    - assets/branding/app_icon.svg
+    - assets/branding/adaptive_foreground.svg
+    - assets/branding/adaptive_background.svg
+    - assets/animations/splash_pulse.json
+    - assets/animations/cockpit_radar.json
+    - assets/icons/index.json
     - assets/icons/fuel/
     - assets/icons/general/
     - assets/icons/maintenance/
@@ -44,9 +48,11 @@ flutter:
     - assets/icons/navigation/
     - assets/icons/statistics/
     - assets/icons/tracking/
-    - assets/illustrations/
-    - assets/map-style/
-    - assets/typography/
+    - assets/empty-states/
+    - assets/map-style/maplibre-route-overlay.json
+    - assets/map-style/route-preview.svg
+    - assets/typography/OFL-Inter.txt
+    - assets/typography/OFL-Manrope.txt
 
   fonts:
     - family: Inter
