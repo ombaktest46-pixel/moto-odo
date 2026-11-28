@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../core/asset_registry.dart';
 import '../core/dark_map_engine.dart';
+import '../core/mvt_vector_tile.dart';
 import '../theme/app_theme.dart';
 import 'odo_empty_state.dart';
 import 'odo_svg_icon.dart';
@@ -14,10 +15,11 @@ enum RouteLayerMode {
   highContrast,
 }
 
-/// Widget Peta 2D Top-Down MOTO ODO (Navy/Slate Matte + Pink Neon Route + Multi-Route Support)
-/// - Marker Awal Perjalanan = Panah putih dalam lingkaran hitam
-/// - Marker Akhir Perjalanan = Titik pink ber-outline gelap
-/// - Kompas N kecil, Mode Night / Day / Rute Offline, & Toggle "Titik Perjalanan"
+/// Widget Peta Vector HD Gaya GTA VI MOTO ODO (Zero API Key • OpenFreeMap Vector Tiles)
+/// - Mode GTA Night (#1A1E29) & Mode GTA Day (#A9A9A4) tanpa teks/label yang menabrak rute
+/// - Perspektif 2.5D/3D (cameraTiltDeg 35°–42°) dengan ekstrusi blok gedung 3D halus
+/// - Garis Rute Neon Pink Menyala (#FF1E90 outer glow 0.35 + #FF52B4 core)
+/// - Anti Marker Menumpuk pada mode Semua Rute (titik rute #FF85C8 bersinar lembut + 1 panah & 1 titik pink)
 class RouteCanvas extends StatefulWidget {
   const RouteCanvas({
     super.key,
@@ -31,7 +33,10 @@ class RouteCanvas extends StatefulWidget {
     this.emptyTitle = 'Rute tidak tersedia',
     this.emptySubtitle = 'Koordinat GPS belum tersedia untuk perjalanan ini.',
     this.distanceBadgeText,
+    this.distanceBadgeTopLeft = false,
     this.statusBadgeText,
+    this.fitPaddingFraction,
+    this.cameraTiltDeg = 38.0,
     this.initialLayer = RouteLayerMode.tachGrid,
     this.initialDarkMode = DarkMapMode.minimalistDark,
     this.followLatestPoint = false,
@@ -45,31 +50,31 @@ class RouteCanvas extends StatefulWidget {
     this.borderRadius,
   });
 
-  /// Titik rute tunggal (digunakan jika [multiRoutes] null)
   final List<List<double>> points;
-
-  /// Kumpulan seluruh perjalanan terpisah untuk mode "Semua Rute" di Riwayat
   final List<MapRouteEntry>? multiRoutes;
-
-  /// ID rute yang sedang dipilih/difokuskan (jika null pada [multiRoutes], menampilkan Semua Rute)
   final String? selectedRouteId;
-
-  /// Callback tombol "Semua Rute" untuk kembali melihat seluruh rute pada filter aktif
   final VoidCallback? onShowAllRoutes;
-
   final double height;
   final bool interactive;
   final bool showPreviewWhenEmpty;
   final String emptyTitle;
   final String emptySubtitle;
   final String? distanceBadgeText;
+
+  /// Bila true, badge jarak ditempatkan di pojok kiri atas (seperti pada referensi GTA VI & Widget 4x2)
+  final bool distanceBadgeTopLeft;
   final String? statusBadgeText;
+
+  /// Proporsi padding fit-bounds (mis. 0.15 = 15% padding di sekeliling bounding box seluruh rute)
+  final double? fitPaddingFraction;
+
+  /// Sudut kemiringan perspektif kamera GTA VI (35.0 .. 45.0 derajat)
+  final double cameraTiltDeg;
+
   final RouteLayerMode initialLayer;
   final DarkMapMode initialDarkMode;
   final bool followLatestPoint;
   final double? headingDeg;
-
-  /// Digunakan oleh Route Replay Scrubber (0.0 .. 1.0)
   final double? activeProgressFraction;
   final double? fallbackCenterLon;
   final double? fallbackCenterLat;
@@ -82,9 +87,13 @@ class RouteCanvas extends StatefulWidget {
   State<RouteCanvas> createState() => _RouteCanvasState();
 }
 
-class _RouteCanvasState extends State<RouteCanvas> {
+class _RouteCanvasState extends State<RouteCanvas>
+    with SingleTickerProviderStateMixin {
   late DarkMapMode _mapMode;
   DarkMapViewport? _viewport;
+  DarkMapViewport? _animFromViewport;
+  DarkMapViewport? _animToViewport;
+  late final AnimationController _cameraAnimCtrl;
   Size? _lastLayoutSize;
   double _gestureStartZoom = 14.5;
   Offset? _lastFocalPoint;
@@ -99,6 +108,27 @@ class _RouteCanvasState extends State<RouteCanvas> {
     _speedProfile = RouteGeometrySimplifier.computeNormalizedSpeedProfile(
       widget.points,
     );
+    _cameraAnimCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+    )..addListener(() {
+        if (_animFromViewport != null && _animToViewport != null) {
+          final double t = Curves.easeOutCubic.transform(_cameraAnimCtrl.value);
+          setState(() {
+            _viewport = DarkMapViewport.lerp(
+              _animFromViewport!,
+              _animToViewport!,
+              t,
+            );
+          });
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _cameraAnimCtrl.dispose();
+    super.dispose();
   }
 
   DarkMapMode _resolveInitialMode() {
@@ -146,6 +176,18 @@ class _RouteCanvasState extends State<RouteCanvas> {
     return entries.map((MapRouteEntry e) => e.points);
   }
 
+  void _animateCameraTo(DarkMapViewport target) {
+    final bool disableAnim =
+        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+    if (_viewport == null || disableAnim) {
+      setState(() => _viewport = target);
+      return;
+    }
+    _animFromViewport = _viewport;
+    _animToViewport = target;
+    _cameraAnimCtrl.forward(from: 0.0);
+  }
+
   @override
   void didUpdateWidget(covariant RouteCanvas oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -170,6 +212,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                   centerLon: latest[0],
                   centerLat: latest[1],
                   zoom: 16.0,
+                  tiltDeg: widget.cameraTiltDeg,
                 ))
             .copyWith(
           centerLon: latest[0],
@@ -178,13 +221,21 @@ class _RouteCanvasState extends State<RouteCanvas> {
       } else if (_lastLayoutSize != null) {
         final List<MapRouteEntry> entries = _resolvedEntries();
         _userPannedAway = false;
-        _viewport = DarkMapViewport.fitMultiRoutes(
+        final DarkMapViewport nextTarget = DarkMapViewport.fitMultiRoutes(
           routes: _targetRoutesForCamera(entries),
           canvasSize: _lastLayoutSize!,
           padding: widget.interactive ? 28.0 : 18.0,
+          paddingFraction: widget.fitPaddingFraction,
           fallbackLon: widget.fallbackCenterLon,
           fallbackLat: widget.fallbackCenterLat,
+          tiltDeg: widget.cameraTiltDeg,
         );
+        if (oldWidget.selectedRouteId != widget.selectedRouteId &&
+            widget.interactive) {
+          _animateCameraTo(nextTarget);
+        } else {
+          _viewport = nextTarget;
+        }
       }
     }
   }
@@ -203,34 +254,36 @@ class _RouteCanvasState extends State<RouteCanvas> {
 
   void _zoomBy(double delta) {
     if (_viewport == null) return;
-    setState(() {
-      _viewport = _viewport!.copyWith(zoom: _viewport!.zoom + delta);
-    });
+    _animateCameraTo(_viewport!.copyWith(zoom: _viewport!.zoom + delta));
   }
 
   void _recenterCamera() {
     if (_lastLayoutSize == null) return;
-    setState(() {
-      _userPannedAway = false;
-      if (widget.followLatestPoint &&
-          widget.points.isNotEmpty &&
-          widget.points.last.length >= 2) {
-        _viewport = DarkMapViewport(
+    _userPannedAway = false;
+    if (widget.followLatestPoint &&
+        widget.points.isNotEmpty &&
+        widget.points.last.length >= 2) {
+      _animateCameraTo(
+        DarkMapViewport(
           centerLon: widget.points.last[0],
           centerLat: widget.points.last[1],
           zoom: 16.0,
-        );
-      } else {
-        final List<MapRouteEntry> entries = _resolvedEntries();
-        _viewport = DarkMapViewport.fitMultiRoutes(
-          routes: _targetRoutesForCamera(entries),
-          canvasSize: _lastLayoutSize!,
-          padding: widget.interactive ? 28.0 : 18.0,
-          fallbackLon: widget.fallbackCenterLon,
-          fallbackLat: widget.fallbackCenterLat,
-        );
-      }
-    });
+          tiltDeg: widget.cameraTiltDeg,
+        ),
+      );
+    } else {
+      final List<MapRouteEntry> entries = _resolvedEntries();
+      final DarkMapViewport target = DarkMapViewport.fitMultiRoutes(
+        routes: _targetRoutesForCamera(entries),
+        canvasSize: _lastLayoutSize!,
+        padding: widget.interactive ? 28.0 : 18.0,
+        paddingFraction: widget.fitPaddingFraction,
+        fallbackLon: widget.fallbackCenterLon,
+        fallbackLat: widget.fallbackCenterLat,
+        tiltDeg: widget.cameraTiltDeg,
+      );
+      _animateCameraTo(target);
+    }
   }
 
   @override
@@ -284,10 +337,12 @@ class _RouteCanvasState extends State<RouteCanvas> {
                   routes: _targetRoutesForCamera(entries),
                   canvasSize: canvasSize,
                   padding: widget.interactive ? 28.0 : 18.0,
+                  paddingFraction: widget.fitPaddingFraction,
                   fallbackLon: widget.fallbackCenterLon,
                   fallbackLat: widget.fallbackCenterLat,
                   defaultSinglePointZoom:
                       widget.followLatestPoint ? 16.0 : 14.8,
+                  tiltDeg: widget.cameraTiltDeg,
                 );
               }
 
@@ -297,6 +352,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                 behavior: HitTestBehavior.deferToChild,
                 onScaleStart: widget.interactive
                     ? (ScaleStartDetails details) {
+                        _cameraAnimCtrl.stop();
                         _gestureStartZoom = activeViewport.zoom;
                         _lastFocalPoint = details.focalPoint;
                       }
@@ -326,27 +382,26 @@ class _RouteCanvasState extends State<RouteCanvas> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: <Widget>[
-                    // LAYER 1 (RepaintBoundary): Base 2D Map Tiles (Navy Night / Warm Day / Rute Offline Grid)
+                    // LAYER 1 (RepaintBoundary): GTA VI Vector Map Base Layer (Water, Parks, 3D Buildings, Smooth Vector Roads)
                     RepaintBoundary(
                       child: ListenableBuilder(
                         listenable: DarkMapTileProvider.instance,
                         builder: (BuildContext context, Widget? _) {
                           return CustomPaint(
-                            painter: _DarkBaseMapPainter(
+                            painter: _GtaVectorBaseMapPainter(
                               viewport: activeViewport,
                               mapMode: _mapMode,
                               tileProvider: DarkMapTileProvider.instance,
-                              overlayStyle: overlay,
                             ),
                           );
                         },
                       ),
                     ),
 
-                    // LAYER 2 (RepaintBoundary): Multi-Route Pink Neon Polylines + Start Arrow + End Pink Dot
+                    // LAYER 2 (RepaintBoundary): GTA VI Neon Pink GPS Line & Anti-Clutter Markers
                     RepaintBoundary(
                       child: CustomPaint(
-                        painter: _DarkRouteOverlayPainter(
+                        painter: _GtaRouteOverlayPainter(
                           entries: entries,
                           selectedRouteId: widget.selectedRouteId,
                           speedProfile: _speedProfile,
@@ -361,7 +416,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                       ),
                     ),
 
-                    // Kompas N kecil di pojok kanan atas untuk Mini-Map non-interaktif (sesuai gambar referensi)
+                    // Kompas N bulat hitam-putih ala GTA VI di kanan atas untuk Mini-Map non-interaktif
                     if (!widget.interactive)
                       const Positioned(
                         top: 8.0,
@@ -382,7 +437,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                           decoration: BoxDecoration(
                             color: AppColors.alpha(
                               Map2DColors.navyBackground,
-                              0.86,
+                              0.88,
                             ),
                             borderRadius: AppRadius.pillBorder,
                             border: Border.all(color: AppColors.subtleBorder),
@@ -411,43 +466,45 @@ class _RouteCanvasState extends State<RouteCanvas> {
                         ),
                       ),
 
-                    // Status badge kiri atas pada Mini-Map (mis. "Rute terakhir tersedia" atau "Rute Offline")
+                    // Badge Jarak di Pojok Kiri Atas pada Mini-Map / Widget 4x2 (sesuai referensi GTA VI "263,0 km" / "4,54 km")
                     if (!widget.interactive &&
                         hasAnyCoordinates &&
-                        (widget.statusBadgeText != null ||
-                            _mapMode == DarkMapMode.offlineTachGrid))
+                        widget.distanceBadgeText != null &&
+                        widget.distanceBadgeTopLeft)
                       Positioned(
                         top: 8.0,
                         left: 8.0,
                         child: IgnorePointer(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 7.0,
-                              vertical: 2.5,
+                              horizontal: 8.0,
+                              vertical: 3.5,
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.alpha(
-                                Map2DColors.navyBackground,
-                                0.82,
+                                Map2DColors.startMarkerFill,
+                                0.84,
                               ),
                               borderRadius: AppRadius.pillBorder,
                               border: Border.all(color: AppColors.subtleBorder),
                             ),
                             child: Text(
-                              widget.statusBadgeText ?? 'Rute Offline',
-                              style: AppTypography.labelSmall.copyWith(
-                                fontSize: 9.5,
-                                color: AppColors.secondary,
+                              widget.distanceBadgeText!,
+                              style: AppTypography.numericSmall.copyWith(
+                                fontSize: 11.0,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.text,
                               ),
                             ),
                           ),
                         ),
                       ),
 
-                    // Badge jarak di kanan bawah pada Mini-Map (sesuai gambar referensi "4,54 km")
+                    // Badge Jarak di Kanan Bawah pada Mini-Map (jika distanceBadgeTopLeft == false)
                     if (!widget.interactive &&
                         hasAnyCoordinates &&
-                        widget.distanceBadgeText != null)
+                        widget.distanceBadgeText != null &&
+                        !widget.distanceBadgeTopLeft)
                       Positioned(
                         right: 8.0,
                         bottom: 8.0,
@@ -459,8 +516,8 @@ class _RouteCanvasState extends State<RouteCanvas> {
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.alpha(
-                                Map2DColors.navyBackground,
-                                0.88,
+                                Map2DColors.startMarkerFill,
+                                0.86,
                               ),
                               borderRadius: AppRadius.pillBorder,
                               border: Border.all(color: AppColors.subtleBorder),
@@ -477,163 +534,168 @@ class _RouteCanvasState extends State<RouteCanvas> {
                         ),
                       ),
 
-                    // Kontrol Peta Interaktif (Riwayat / Detail Perjalanan / Layar Penuh)
+                    // Status badge kiri bawah pada Mini-Map (mis. "Rute terakhir tersedia")
+                    if (!widget.interactive &&
+                        hasAnyCoordinates &&
+                        widget.statusBadgeText != null)
+                      Positioned(
+                        left: 8.0,
+                        bottom: 8.0,
+                        child: IgnorePointer(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7.0,
+                              vertical: 2.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.alpha(
+                                Map2DColors.startMarkerFill,
+                                0.82,
+                              ),
+                              borderRadius: AppRadius.pillBorder,
+                              border: Border.all(color: AppColors.subtleBorder),
+                            ),
+                            child: Text(
+                              widget.statusBadgeText!,
+                              style: AppTypography.labelSmall.copyWith(
+                                fontSize: 9.2,
+                                color: AppColors.secondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    // KONTROL PETA INTERAKTIF (Header Overlay Rapi Tanpa Bertabrakan!)
                     if (widget.interactive) ...<Widget>[
-                      // Kiri Atas: Pill "Semua Rute" + Mode Chip + Toggle Titik Perjalanan
                       Positioned(
                         top: 8.0,
-                        left: 10.0,
-                        right: 132.0,
-                        child: Wrap(
-                          spacing: 6.0,
-                          runSpacing: 6.0,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                        left: 8.0,
+                        right: 8.0,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: <Widget>[
-                            // Tombol Semua Rute (aktif/menonjol bila sedang memfokuskan 1 trip)
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () {
-                                  widget.onShowAllRoutes?.call();
-                                  _recenterCamera();
-                                },
-                                borderRadius: AppRadius.pillBorder,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10.0,
-                                    vertical: 5.0,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: widget.selectedRouteId != null
-                                        ? AppColors.primary
-                                        : AppColors.alpha(
-                                            Map2DColors.navyBackground,
-                                            0.90,
-                                          ),
-                                    borderRadius: AppRadius.pillBorder,
-                                    border: Border.all(
-                                      color: widget.selectedRouteId != null
-                                          ? AppColors.active
-                                          : AppColors.subtleBorder,
+                            // Kiri: Pill "Semua Rute" yang rapi & tidak terpotong
+                            Flexible(
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () {
+                                    widget.onShowAllRoutes?.call();
+                                    _recenterCamera();
+                                  },
+                                  borderRadius: AppRadius.pillBorder,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10.0,
+                                      vertical: 5.5,
                                     ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      OdoSvgIcon(
-                                        AssetRegistry.mapLayers,
-                                        size: 13.0,
+                                    decoration: BoxDecoration(
+                                      color: widget.selectedRouteId != null
+                                          ? AppColors.primary
+                                          : AppColors.alpha(
+                                              Map2DColors.startMarkerFill,
+                                              0.88,
+                                            ),
+                                      borderRadius: AppRadius.pillBorder,
+                                      border: Border.all(
                                         color: widget.selectedRouteId != null
-                                            ? AppColors.text
-                                            : AppColors.active,
+                                            ? AppColors.active
+                                            : AppColors.subtleBorder,
                                       ),
-                                      const SizedBox(width: 5.0),
-                                      Text(
-                                        'Semua Rute',
-                                        style:
-                                            AppTypography.labelSmall.copyWith(
-                                          color: AppColors.text,
-                                          fontWeight: FontWeight.w600,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        OdoSvgIcon(
+                                          AssetRegistry.mapLayers,
+                                          size: 13.0,
+                                          color: widget.selectedRouteId != null
+                                              ? AppColors.text
+                                              : AppColors.active,
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 5.0),
+                                        Flexible(
+                                          child: Text(
+                                            'Semua Rute',
+                                            style: AppTypography.labelSmall
+                                                .copyWith(
+                                              color: AppColors.text,
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 11.0,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                            // Mode Label Pill (juga menjaga kompatibilitas test cycle mode)
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: _cycleMapMode,
-                                borderRadius: AppRadius.pillBorder,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9.0,
-                                    vertical: 5.0,
-                                  ),
+                            const SizedBox(width: 6.0),
+
+                            // Kanan: Segmented Pill Switcher (Night | Day | Offline) + Cycle Button
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Container(
                                   decoration: BoxDecoration(
                                     color: AppColors.alpha(
-                                      Map2DColors.navyBackground,
-                                      0.86,
+                                      Map2DColors.startMarkerFill,
+                                      0.88,
                                     ),
                                     borderRadius: AppRadius.pillBorder,
                                     border: Border.all(
                                       color: AppColors.subtleBorder,
                                     ),
                                   ),
-                                  child: Text(
-                                    '${_mapMode.label} • Z${activeViewport.integerZoom}',
-                                    style: AppTypography.labelSmall.copyWith(
-                                      color: AppColors.secondary,
-                                      fontSize: 10.5,
-                                    ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      _ModePillSegment(
+                                        iconAsset: AssetRegistry.genMoon,
+                                        label: 'Night',
+                                        selected: _mapMode ==
+                                            DarkMapMode.minimalistDark,
+                                        onTap: () => _setMapMode(
+                                          DarkMapMode.minimalistDark,
+                                        ),
+                                      ),
+                                      _ModePillSegment(
+                                        iconAsset: AssetRegistry.genSun,
+                                        label: 'Day',
+                                        selected:
+                                            _mapMode == DarkMapMode.dayWarm,
+                                        onTap: () =>
+                                            _setMapMode(DarkMapMode.dayWarm),
+                                      ),
+                                      _ModePillSegment(
+                                        iconAsset: AssetRegistry.trackRoute,
+                                        label: 'Offline',
+                                        selected: _mapMode ==
+                                            DarkMapMode.offlineTachGrid,
+                                        onTap: () => _setMapMode(
+                                          DarkMapMode.offlineTachGrid,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
+                                _MapMiniControl(
+                                  iconAsset: AssetRegistry.mapLayers,
+                                  tooltip: 'Ganti mode peta gelap',
+                                  onTap: _cycleMapMode,
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
 
-                      // Kanan Atas: Switcher Night / Day / Offline + Tombol Ganti Mode
-                      Positioned(
-                        top: 8.0,
-                        right: 8.0,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Container(
-                              decoration: BoxDecoration(
-                                color: AppColors.alpha(
-                                  Map2DColors.navyBackground,
-                                  0.90,
-                                ),
-                                borderRadius: AppRadius.pillBorder,
-                                border:
-                                    Border.all(color: AppColors.subtleBorder),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  _ModePillSegment(
-                                    iconAsset: AssetRegistry.genMoon,
-                                    label: 'Night',
-                                    selected:
-                                        _mapMode == DarkMapMode.minimalistDark,
-                                    onTap: () => _setMapMode(
-                                      DarkMapMode.minimalistDark,
-                                    ),
-                                  ),
-                                  _ModePillSegment(
-                                    iconAsset: AssetRegistry.genSun,
-                                    label: 'Day',
-                                    selected: _mapMode == DarkMapMode.dayWarm,
-                                    onTap: () =>
-                                        _setMapMode(DarkMapMode.dayWarm),
-                                  ),
-                                  _ModePillSegment(
-                                    iconAsset: AssetRegistry.trackRoute,
-                                    label: 'Offline',
-                                    selected: _mapMode ==
-                                        DarkMapMode.offlineTachGrid,
-                                    onTap: () => _setMapMode(
-                                      DarkMapMode.offlineTachGrid,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            _MapMiniControl(
-                              iconAsset: AssetRegistry.mapLayers,
-                              tooltip: 'Ganti mode peta gelap',
-                              onTap: _cycleMapMode,
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Kanan Bawah: Kompas N + Toggle Titik Perjalanan + Zoom + / - / Fit Bounds
+                      // Kanan Bawah: Kompas N + Zoom + / - / Fit Bounds + Toggle Titik Perjalanan
                       Positioned(
                         bottom: 6.0,
                         right: 6.0,
@@ -642,7 +704,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: <Widget>[
                             const Padding(
-                              padding: EdgeInsets.only(right: 6.0, bottom: 4.0),
+                              padding: EdgeInsets.only(right: 5.0, bottom: 4.0),
                               child: _NorthCompassBadge(),
                             ),
                             _MapMiniControl(
@@ -684,7 +746,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                         ),
                       ),
 
-                      // Kiri Bawah: Attribution OpenStreetMap (atau label Rute Offline) + Badge Jarak
+                      // Kiri Bawah: Atribusi Vector / Mode Badge + Badge Jarak
                       Positioned(
                         left: 10.0,
                         bottom: 8.0,
@@ -699,8 +761,8 @@ class _RouteCanvasState extends State<RouteCanvas> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: AppColors.alpha(
-                                    Map2DColors.navyBackground,
-                                    0.84,
+                                    Map2DColors.startMarkerFill,
+                                    0.86,
                                   ),
                                   borderRadius: BorderRadius.circular(6.0),
                                   border: Border.all(
@@ -715,7 +777,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                                   ),
                                 ),
                               )
-                            else if (_mapMode != DarkMapMode.amoledPitchBlack)
+                            else
                               GestureDetector(
                                 onTap: widget.onOpenAttribution ??
                                     () {
@@ -724,10 +786,10 @@ class _RouteCanvasState extends State<RouteCanvas> {
                                         builder: (BuildContext ctx) =>
                                             AlertDialog(
                                           title: const Text(
-                                            'Atribusi Peta Geografis',
+                                            'Atribusi Peta Vector HD',
                                           ),
                                           content: const Text(
-                                            'Data peta jalan disediakan oleh © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) di bawah lisensi ODbL.',
+                                            'Peta Vector HD menggunakan OpenFreeMap (https://openfreemap.org) dengan data geografis © OpenStreetMap contributors.',
                                           ),
                                           actions: <Widget>[
                                             TextButton(
@@ -746,13 +808,13 @@ class _RouteCanvasState extends State<RouteCanvas> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: AppColors.alpha(
-                                      Map2DColors.navyBackground,
+                                      Map2DColors.startMarkerFill,
                                       0.80,
                                     ),
                                     borderRadius: BorderRadius.circular(6.0),
                                   ),
                                   child: Text(
-                                    '© OpenStreetMap',
+                                    '© OpenStreetMap • ${_mapMode.label} • Z${activeViewport.displayZoom}',
                                     style: AppTypography.labelSmall.copyWith(
                                       fontSize: 9.5,
                                       color: AppColors.secondary,
@@ -769,7 +831,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: AppColors.alpha(
-                                    Map2DColors.navyBackground,
+                                    Map2DColors.startMarkerFill,
                                     0.88,
                                   ),
                                   borderRadius: AppRadius.pillBorder,
@@ -842,7 +904,7 @@ class _RouteCanvasState extends State<RouteCanvas> {
   }
 }
 
-/// Badge Kompas N kecil sesuai desain referensi (huruf N + segitiga penunjuk utara)
+/// Badge Kompas N Bulat Hitam-Putih Khas Minimap GTA VI
 class _NorthCompassBadge extends StatelessWidget {
   const _NorthCompassBadge();
 
@@ -850,49 +912,34 @@ class _NorthCompassBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: 24.0,
-      height: 28.0,
+      height: 24.0,
       decoration: BoxDecoration(
-        color: AppColors.alpha(Map2DColors.navyBackground, 0.86),
-        borderRadius: BorderRadius.circular(8.0),
-        border: Border.all(color: AppColors.subtleBorder),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          Text(
-            'N',
-            style: AppTypography.labelSmall.copyWith(
-              fontSize: 9.0,
-              height: 1.0,
-              fontWeight: FontWeight.w700,
-              color: AppColors.text,
-            ),
-          ),
-          const SizedBox(height: 1.5),
-          CustomPaint(
-            size: const Size(8.0, 7.0),
-            painter: _NorthTrianglePainter(),
+        color: Map2DColors.startMarkerFill,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: AppColors.alpha(AppColors.text, 0.28),
+          width: 1.2,
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 4.0,
           ),
         ],
       ),
+      child: Center(
+        child: Text(
+          'N',
+          style: AppTypography.labelSmall.copyWith(
+            fontSize: 10.5,
+            height: 1.0,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+      ),
     );
   }
-}
-
-class _NorthTrianglePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Path p = Path()
-      ..moveTo(size.width / 2.0, 0.0)
-      ..lineTo(size.width, size.height)
-      ..lineTo(size.width / 2.0, size.height * 0.72)
-      ..lineTo(0.0, size.height)
-      ..close();
-    canvas.drawPath(p, Paint()..color = AppColors.text);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _ModePillSegment extends StatelessWidget {
@@ -914,10 +961,10 @@ class _ModePillSegment extends StatelessWidget {
       onTap: onTap,
       borderRadius: AppRadius.pillBorder,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
+        padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 5.0),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.alpha(AppColors.text, 0.14)
+              ? AppColors.alpha(AppColors.text, 0.16)
               : Colors.transparent,
           borderRadius: AppRadius.pillBorder,
         ),
@@ -926,14 +973,14 @@ class _ModePillSegment extends StatelessWidget {
           children: <Widget>[
             OdoSvgIcon(
               iconAsset,
-              size: 12.0,
+              size: 11.5,
               color: selected ? AppColors.text : AppColors.secondary,
             ),
-            const SizedBox(width: 4.0),
+            const SizedBox(width: 3.5),
             Text(
               label,
               style: AppTypography.labelSmall.copyWith(
-                fontSize: 10.5,
+                fontSize: 10.2,
                 color: selected ? AppColors.text : AppColors.secondary,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               ),
@@ -970,24 +1017,24 @@ class _MapMiniControl extends StatelessWidget {
           borderRadius: AppRadius.smallBorder,
           child: ConstrainedBox(
             constraints: const BoxConstraints(
-              minWidth: 38.0,
-              minHeight: 38.0,
+              minWidth: 34.0,
+              minHeight: 34.0,
             ),
             child: Center(
               child: Container(
-                width: 32.0,
-                height: 32.0,
+                width: 30.0,
+                height: 30.0,
                 decoration: BoxDecoration(
                   color: active
                       ? AppColors.primary
-                      : AppColors.alpha(Map2DColors.navyBackground, 0.88),
+                      : AppColors.alpha(Map2DColors.startMarkerFill, 0.88),
                   borderRadius: AppRadius.smallBorder,
                   border: Border.all(color: AppColors.subtleBorder),
                 ),
                 child: Center(
                   child: OdoSvgIcon(
                     iconAsset,
-                    size: 16.0,
+                    size: 15.0,
                     color: active ? AppColors.text : AppColors.secondary,
                   ),
                 ),
@@ -1000,65 +1047,91 @@ class _MapMiniControl extends StatelessWidget {
   }
 }
 
-/// Painter Layer 1: Merender ubin peta 2D OpenStreetMap (Night Navy / Day Warm) + Grid Rute Offline
-class _DarkBaseMapPainter extends CustomPainter {
-  const _DarkBaseMapPainter({
+/// Painter Layer 1: Merender Vector Tiles OpenFreeMap MVT dengan Palet GTA VI Night & Day
+/// - 0% teks/label yang mengganggu (symbol layers dibuang total)
+/// - Perspektif 2.5D/3D (camera tilt) dengan ekstrusi blok gedung 3D lembut (#262C3A / #8C92A0)
+/// - Jalan raya & gang lebar, mulus vektor (#32394A casing #252B38 pada Night, #D6D6D0 pada Day)
+class _GtaVectorBaseMapPainter extends CustomPainter {
+  const _GtaVectorBaseMapPainter({
     required this.viewport,
     required this.mapMode,
     required this.tileProvider,
-    required this.overlayStyle,
   });
 
   final DarkMapViewport viewport;
   final DarkMapMode mapMode;
   final DarkMapTileProvider tileProvider;
-  final RouteOverlayStyle overlayStyle;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Color bgColor = switch (mapMode) {
-      DarkMapMode.amoledPitchBlack => const Color(0xFF000000),
-      DarkMapMode.dayWarm => Map2DColors.dayBackground,
-      _ => Map2DColors.navyBackground,
-    };
+    final bool isDay = mapMode == DarkMapMode.dayWarm;
+    final bool isAmoled = mapMode == DarkMapMode.amoledPitchBlack;
+
+    final Color bgColor = isAmoled
+        ? const Color(0xFF000000)
+        : (isDay ? Map2DColors.dayBackground : Map2DColors.navyBackground);
+
+    // 1. Background / Land Matte Bersih (Bebas burik!)
     canvas.drawRect(Offset.zero & size, Paint()..color = bgColor);
 
-    final bool renderSlippyTiles = mapMode == DarkMapMode.minimalistDark ||
+    final bool renderVectorTiles = mapMode == DarkMapMode.minimalistDark ||
         mapMode == DarkMapMode.dayWarm ||
         mapMode == DarkMapMode.speedHeatmap;
 
-    bool allTilesReady = false;
-    if (renderSlippyTiles) {
-      allTilesReady = _drawSlippyTiles(canvas, size);
-    }
+    // Terapkan perspektif miring 2.5D/3D halus ala minimap GTA VI pada layer bangunan & jalan
+    final double tiltRad =
+        (viewport.tiltDeg.clamp(0.0, 45.0)) * math.pi / 180.0;
+    final double cosTilt = math.cos(tiltRad);
 
-    // Gambar grid halus bila mode Rute Offline / AMOLED atau saat tile belum termuat
-    if (!renderSlippyTiles || !allTilesReady) {
-      _drawMinimalistGrid(
+    bool anyVectorDrawn = false;
+    if (renderVectorTiles) {
+      canvas.save();
+      if (tiltRad > 0.05) {
+        // Transformasi perspektif 2.5D berpusat di tengah kanvas
+        canvas.translate(size.width / 2.0, size.height / 2.0);
+        canvas.scale(1.0, cosTilt.clamp(0.76, 1.0));
+        canvas.translate(-size.width / 2.0, -size.height / 2.0);
+      }
+      anyVectorDrawn = _drawOpenFreeMapVectorTiles(
         canvas,
         size,
-        gridColor: mapMode == DarkMapMode.dayWarm
-            ? Map2DColors.dayGridLine
-            : Map2DColors.navyGridLine,
-        opacity: renderSlippyTiles ? 0.55 : 0.85,
+        isDay: isDay,
+        tiltRad: tiltRad,
+      );
+      canvas.restore();
+    }
+
+    // 2. Jika mode Vektor Offline atau sembari menunggu vector tile diunduh,
+    // gambar blok jalan & grid vektor halus tanpa burik
+    if (!renderVectorTiles || !anyVectorDrawn) {
+      _drawCleanGtaOfflineVectorGrid(
+        canvas,
+        size,
+        isDay: isDay,
+        tiltRad: tiltRad,
       );
     }
 
-    // Vignette lembut di tepi kanvas
+    // 3. Vignette lembut di tepi minimap
     final Paint vignettePaint = Paint()
       ..shader = ui.Gradient.radial(
         Offset(size.width / 2.0, size.height / 2.0),
-        math.max(size.width, size.height) * 0.78,
+        math.max(size.width, size.height) * 0.80,
         <Color>[
           Colors.transparent,
-          AppColors.alpha(bgColor, 0.36),
+          AppColors.alpha(bgColor, isDay ? 0.18 : 0.32),
         ],
-        <double>[0.66, 1.0],
+        <double>[0.68, 1.0],
       );
     canvas.drawRect(Offset.zero & size, vignettePaint);
   }
 
-  bool _drawSlippyTiles(Canvas canvas, Size size) {
+  bool _drawOpenFreeMapVectorTiles(
+    Canvas canvas,
+    Size size, {
+    required bool isDay,
+    required double tiltRad,
+  }) {
     final int z = viewport.integerZoom;
     final int maxTileIndex = 1 << z;
     final double scale = math.pow(2.0, viewport.zoom - z).toDouble();
@@ -1069,8 +1142,8 @@ class _DarkBaseMapPainter extends CustomPainter {
     final double centerTileY =
         DarkMapViewport.latToNormY(viewport.centerLat) * maxTileIndex;
 
-    final double halfCols = (size.width / 2.0) / scaledTileSize;
-    final double halfRows = (size.height / 2.0) / scaledTileSize;
+    final double halfCols = (size.width / 2.0) / scaledTileSize + 0.5;
+    final double halfRows = (size.height / 2.0) / scaledTileSize + 0.6;
 
     final int minTileX = (centerTileX - halfCols).floor();
     final int maxTileX = (centerTileX + halfCols).floor();
@@ -1079,15 +1152,36 @@ class _DarkBaseMapPainter extends CustomPainter {
     final int maxTileY =
         (centerTileY + halfRows).floor().clamp(0, maxTileIndex - 1);
 
-    final ColorFilter filter = mapMode == DarkMapMode.dayWarm
-        ? DarkMapTileProvider.dayWarmTileColorFilter
-        : DarkMapTileProvider.obsidianTileColorFilter;
+    final Paint waterPaint = Paint()
+      ..color = isDay ? Map2DColors.dayWater : Map2DColors.navyWater
+      ..style = PaintingStyle.fill;
 
-    final Paint tilePaint = Paint()
-      ..filterQuality = FilterQuality.medium
-      ..colorFilter = filter;
+    final Paint parkPaint = Paint()
+      ..color = isDay ? Map2DColors.dayParks : Map2DColors.navyParks
+      ..style = PaintingStyle.fill;
 
-    bool everyTileHit = true;
+    final Color roadCasingColor =
+        isDay ? Map2DColors.dayRoadCasing : Map2DColors.navyRoadCasing;
+    final Color roadFillColor =
+        isDay ? Map2DColors.dayRoadFill : Map2DColors.navyRoadFill;
+
+    final Paint bldgWallPaint = Paint()
+      ..color = isDay
+          ? Map2DColors.dayBuildingExtrusion
+          : Map2DColors.navyBuildingExtrusion
+      ..style = PaintingStyle.fill;
+
+    final Paint bldgRoofPaint = Paint()
+      ..color =
+          isDay ? Map2DColors.dayBuildingRoof : Map2DColors.navyBuildingRoof
+      ..style = PaintingStyle.fill;
+
+    final Paint bldgStrokePaint = Paint()
+      ..color = AppColors.alpha(roadCasingColor, 0.45)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7;
+
+    bool hasAnyTileGeometry = false;
 
     for (int ty = minTileY; ty <= maxTileY; ty++) {
       for (int tx = minTileX; tx <= maxTileX; tx++) {
@@ -1095,52 +1189,189 @@ class _DarkBaseMapPainter extends CustomPainter {
             ((tx % maxTileIndex) + maxTileIndex) % maxTileIndex;
         final SlippyTileKey key = SlippyTileKey(z, wrappedX, ty);
 
-        final double left =
+        double tileOriginX =
             size.width / 2.0 + (tx - centerTileX) * scaledTileSize;
-        final double top =
+        double tileOriginY =
             size.height / 2.0 + (ty - centerTileY) * scaledTileSize;
-        final Rect dstRect = Rect.fromLTWH(
-          left,
-          top,
-          scaledTileSize + 0.4,
-          scaledTileSize + 0.4,
+        double tileSpan = scaledTileSize;
+
+        DecodedVectorTile? vectorTile = tileProvider.getOrQueueVectorTile(key);
+        if (vectorTile == null) {
+          final ({DecodedVectorTile tile, int zoomDiff, int subX, int subY})?
+              parent = tileProvider.findParentVectorTile(key);
+          if (parent != null) {
+            vectorTile = parent.tile;
+            final int factor = 1 << parent.zoomDiff;
+            tileSpan = scaledTileSize * factor;
+            tileOriginX -= parent.subX * scaledTileSize;
+            tileOriginY -= parent.subY * scaledTileSize;
+          }
+        }
+
+        if (vectorTile == null || vectorTile.isEmpty) continue;
+        hasAnyTileGeometry = true;
+
+        // 1. Water Polygons (#11151E Night / #7D939E Day)
+        for (final List<List<OffsetLike>> poly in vectorTile.waterPolygons) {
+          final Path p = _buildPolygonPath(
+            poly,
+            tileOriginX,
+            tileOriginY,
+            tileSpan,
+          );
+          canvas.drawPath(p, waterPaint);
+        }
+
+        // 2. Parks / Landuse Polygons (#1F2633 Night / #688469 Day)
+        for (final List<List<OffsetLike>> poly in vectorTile.parkPolygons) {
+          final Path p = _buildPolygonPath(
+            poly,
+            tileOriginX,
+            tileOriginY,
+            tileSpan,
+          );
+          canvas.drawPath(p, parkPaint);
+        }
+
+        // 3. Roads Casing & Fill (Lebar, tegas, mulus vektor tanpa teks!)
+        final double minorWidth = (1.6 * scale).clamp(1.2, 4.5);
+        final double majorWidth = (3.2 * scale).clamp(2.4, 8.5);
+        final double highwayWidth = (4.8 * scale).clamp(3.6, 12.0);
+
+        _drawRoadBatch(
+          canvas,
+          vectorTile.minorRoads,
+          tileOriginX,
+          tileOriginY,
+          tileSpan,
+          casingColor: roadCasingColor,
+          fillColor: roadFillColor,
+          width: minorWidth,
+        );
+        _drawRoadBatch(
+          canvas,
+          vectorTile.majorRoads,
+          tileOriginX,
+          tileOriginY,
+          tileSpan,
+          casingColor: roadCasingColor,
+          fillColor: roadFillColor,
+          width: majorWidth,
+        );
+        _drawRoadBatch(
+          canvas,
+          vectorTile.highwayRoads,
+          tileOriginX,
+          tileOriginY,
+          tileSpan,
+          casingColor: roadCasingColor,
+          fillColor: roadFillColor,
+          width: highwayWidth,
         );
 
-        final ui.Image? tileImg = tileProvider.getOrQueueTile(key);
-        if (tileImg != null) {
-          final Rect srcRect = Rect.fromLTWH(
-            0.0,
-            0.0,
-            tileImg.width.toDouble(),
-            tileImg.height.toDouble(),
-          );
-          canvas.drawImageRect(tileImg, srcRect, dstRect, tilePaint);
-        } else {
-          everyTileHit = false;
-          final ParentTileMipmap? fallback = tileProvider.findParentMipmap(key);
-          if (fallback != null) {
-            canvas.drawImageRect(
-              fallback.image,
-              fallback.srcRect,
-              dstRect,
-              tilePaint,
+        // 4. Buildings 3D Extrusion (#262C3A opacity 0.85 Night / #8C92A0 Day)
+        if (viewport.zoom >= 13.0 && vectorTile.buildings.isNotEmpty) {
+          final double extrudeShiftY =
+              -math.sin(tiltRad) * (1.8 * scale).clamp(1.5, 7.0);
+          final double extrudeShiftX = extrudeShiftY * 0.25;
+
+          for (final MvtFeature bldg in vectorTile.buildings) {
+            final Path baseFootprint = _buildPolygonPath(
+              bldg.rings,
+              tileOriginX,
+              tileOriginY,
+              tileSpan,
             );
+            canvas.drawPath(baseFootprint, bldgWallPaint);
+
+            if (extrudeShiftY.abs() > 0.6) {
+              final double hFactor = (bldg.renderHeight / 10.0).clamp(0.7, 2.4);
+              final Path roofPath = baseFootprint.shift(
+                Offset(extrudeShiftX * hFactor, extrudeShiftY * hFactor),
+              );
+              canvas.drawPath(roofPath, bldgRoofPaint);
+              canvas.drawPath(roofPath, bldgStrokePaint);
+            } else {
+              canvas.drawPath(baseFootprint, bldgStrokePaint);
+            }
           }
         }
       }
     }
-    return everyTileHit;
+
+    return hasAnyTileGeometry;
   }
 
-  void _drawMinimalistGrid(
+  Path _buildPolygonPath(
+    List<List<OffsetLike>> rings,
+    double ox,
+    double oy,
+    double span,
+  ) {
+    final Path path = Path();
+    for (final List<OffsetLike> ring in rings) {
+      if (ring.length < 3) continue;
+      path.moveTo(ox + ring.first.dx * span, oy + ring.first.dy * span);
+      for (int i = 1; i < ring.length; i++) {
+        path.lineTo(ox + ring[i].dx * span, oy + ring[i].dy * span);
+      }
+      path.close();
+    }
+    return path;
+  }
+
+  void _drawRoadBatch(
+    Canvas canvas,
+    List<List<OffsetLike>> lines,
+    double ox,
+    double oy,
+    double span, {
+    required Color casingColor,
+    required Color fillColor,
+    required double width,
+  }) {
+    if (lines.isEmpty) return;
+    final Path batchPath = Path();
+    for (final List<OffsetLike> line in lines) {
+      if (line.length < 2) continue;
+      batchPath.moveTo(ox + line.first.dx * span, oy + line.first.dy * span);
+      for (int i = 1; i < line.length; i++) {
+        batchPath.lineTo(ox + line[i].dx * span, oy + line[i].dy * span);
+      }
+    }
+
+    canvas.drawPath(
+      batchPath,
+      Paint()
+        ..color = casingColor
+        ..strokeWidth = width + 1.6
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawPath(
+      batchPath,
+      Paint()
+        ..color = fillColor
+        ..strokeWidth = width
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  /// Grid Vektor GTA VI Halus (ketika mode Offline dipilih atau sebelum vector tile selesai diunduh)
+  void _drawCleanGtaOfflineVectorGrid(
     Canvas canvas,
     Size size, {
-    required Color gridColor,
-    required double opacity,
+    required bool isDay,
+    required double tiltRad,
   }) {
+    final Color gridColor =
+        isDay ? Map2DColors.dayGridLine : Map2DColors.navyGridLine;
     final Paint gridPaint = Paint()
-      ..color = AppColors.alpha(gridColor, opacity)
-      ..strokeWidth = 1.0
+      ..color = AppColors.alpha(gridColor, 0.85)
+      ..strokeWidth = 1.1
       ..style = PaintingStyle.stroke;
 
     const double spacing = 36.0;
@@ -1159,14 +1390,19 @@ class _DarkBaseMapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DarkBaseMapPainter oldDelegate) {
+  bool shouldRepaint(covariant _GtaVectorBaseMapPainter oldDelegate) {
     return oldDelegate.viewport != viewport || oldDelegate.mapMode != mapMode;
   }
 }
 
-/// Painter Layer 2: Merender Seluruh Polyline Perjalanan Terpisah, Marker Panah Awal, & Titik Pink Akhir
-class _DarkRouteOverlayPainter extends CustomPainter {
-  const _DarkRouteOverlayPainter({
+/// Painter Layer 2: Merender Garis Rute Neon Pink Menyala (GTA VI GPS Line)
+/// - Mode Semua Rute (Multi-Route): Merender semua garis rute neon pink + titik rute kecil
+///   berdenyut/bersinar lembut (#FF85C8, radius 3.0, stroke putih tipis) + hanya 1 marker panah hitam (▲)
+///   di lokasi terakhir & 1 titik pink (●) di titik awal paling lama (ANTI NUMPUK!).
+/// - Mode Single Trip Focus: Menampilkan 1 Marker Panah Hitam-Putih (▲) di titik awal
+///   dan 1 Marker Titik Pink Outline Hitam (●) di titik tujuan.
+class _GtaRouteOverlayPainter extends CustomPainter {
+  const _GtaRouteOverlayPainter({
     required this.entries,
     required this.selectedRouteId,
     required this.speedProfile,
@@ -1195,12 +1431,10 @@ class _DarkRouteOverlayPainter extends CustomPainter {
     if (entries.isEmpty) return;
 
     final int routeCount = entries.length;
-    // Anggaran titik adaptif agar kumpulan rute besar (mis. 80 trip) tetap mulus
     final int maxPtsPerRoute = routeCount <= 1
         ? 450
         : (2400 ~/ routeCount).clamp(32, 220);
 
-    // Urutkan agar rute yang sedang dipilih digambar paling atas
     final List<MapRouteEntry> ordered = <MapRouteEntry>[
       ...entries.where(
         (MapRouteEntry e) =>
@@ -1241,7 +1475,9 @@ class _DarkRouteOverlayPainter extends CustomPainter {
       );
     }
 
-    // 1. Gambar semua garis rute terlebih dahulu (setiap trip adalah polyline TERPISAH)
+    if (projectedRoutes.isEmpty) return;
+
+    // 1. Gambar semua garis rute neon pink (Outer Glow #FF1E90 0.35 + Core #FF52B4 1.0)
     for (final _ProjectedRoute pr in projectedRoutes) {
       final List<Offset> pts = pr.screenPoints;
       if (pts.length < 2) continue;
@@ -1254,76 +1490,91 @@ class _DarkRouteOverlayPainter extends CustomPainter {
         final List<Offset> simplified =
             RouteGeometrySimplifier.simplifyScreenPoints(
           pts,
-          epsilonPx: pr.isSelected ? 1.0 : 1.6,
+          epsilonPx: pr.isSelected ? 0.9 : 1.5,
         );
         Map2DMarkers.drawPinkRoutePolyline(
           canvas,
           simplified,
-          coreWidth: miniMap ? 2.4 : (pr.isSelected ? 3.0 : 2.1),
+          coreWidth: miniMap ? 3.2 : (pr.isSelected ? 4.8 : 2.8),
           selected: pr.isSelected,
           miniMap: miniMap,
         );
       }
     }
 
-    // 2. Gambar Marker Awal (Panah Putih dalam Lingkaran Hitam) & Akhir (Titik Pink)
-    // Clustering / pengelompokan spasial otomatis saat zoom jauh & menampilkan banyak rute
+    // 2. Gambar Marker sesuai mode (ANTI NUMPUK pada mode Semua Rute!)
     if (showTripMarkers) {
-      final bool clusterUnselected =
-          projectedRoutes.length > 5 && viewport.zoom < 13.5;
-      final double minClusterDistSq =
-          viewport.zoom < 11.5 ? 26.0 * 26.0 : 17.0 * 17.0;
-      final List<Offset> drawnMarkerPositions = <Offset>[];
+      final bool isMultiRouteAllView =
+          projectedRoutes.length > 1 && selectedRouteId == null;
 
-      final double baseStartRadius = miniMap
-          ? 7.2
-          : (viewport.zoom < 12.0 ? 6.8 : 8.5);
-      final double baseEndRadius = miniMap
-          ? 4.6
-          : (viewport.zoom < 12.0 ? 4.2 : 5.4);
-
-      for (final _ProjectedRoute pr in projectedRoutes) {
-        final List<Offset> pts = pr.screenPoints;
-        if (pts.isEmpty) continue;
-
-        final Offset start = pts.first;
-        final Offset end = pts.last;
-
-        if (!pr.isSelected && clusterUnselected) {
-          bool tooClose = false;
-          for (final Offset existing in drawnMarkerPositions) {
-            final double dx = existing.dx - start.dx;
-            final double dy = existing.dy - start.dy;
-            if (dx * dx + dy * dy < minClusterDistSq) {
-              tooClose = true;
-              break;
-            }
+      if (isMultiRouteAllView) {
+        // Mode Semua Rute (mis. 79 perjalanan):
+        // JANGAN render 79 panah + 79 titik pink besar!
+        // Tampilkan titik-titik rute kecil bersinar lembut (radius 3.0, #FF85C8, stroke putih tipis)
+        // pada titik awal/akhir tiap perjalanan, ditambah 1 marker panah hitam (▲) & 1 titik pink (●).
+        for (final _ProjectedRoute pr in projectedRoutes) {
+          if (pr.screenPoints.isEmpty) continue;
+          Map2DMarkers.drawMultiRouteEndpointDot(
+            canvas,
+            pr.screenPoints.first,
+            radius: miniMap ? 2.6 : 3.0,
+          );
+          if (pr.screenPoints.length >= 2) {
+            Map2DMarkers.drawMultiRouteEndpointDot(
+              canvas,
+              pr.screenPoints.last,
+              radius: miniMap ? 2.6 : 3.0,
+            );
           }
-          if (tooClose) continue;
         }
 
-        drawnMarkerPositions.add(start);
-        drawnMarkerPositions.add(end);
-
-        final double angleRad =
-            RouteGeometrySimplifier.computeStartSegmentAngleRad(pts);
-
-        // Titik akhir pink digambar lebih dulu, lalu panah awal hitam-putih
-        if (pts.length >= 2) {
+        // Hanya 1 Marker Panah Hitam-Putih (▲) & 1 Marker Titik Pink (●) utama
+        final _ProjectedRoute firstRoute = projectedRoutes.first;
+        final _ProjectedRoute lastRoute = projectedRoutes.last;
+        if (lastRoute.screenPoints.length >= 2) {
           Map2DMarkers.drawEndPinkMarker(
             canvas,
-            end,
-            radius: pr.isSelected ? baseEndRadius : baseEndRadius * 0.82,
-            emphasized: pr.isSelected,
+            lastRoute.screenPoints.last,
+            radius: miniMap ? 4.8 : 5.6,
+            emphasized: true,
           );
         }
-
+        final double startAngle =
+            RouteGeometrySimplifier.computeStartSegmentAngleRad(
+          firstRoute.screenPoints,
+        );
         Map2DMarkers.drawStartArrowMarker(
           canvas,
-          start,
-          angleRad: angleRad,
-          radius: pr.isSelected ? baseStartRadius : baseStartRadius * 0.84,
+          firstRoute.screenPoints.first,
+          angleRad: startAngle,
+          radius: miniMap ? 7.4 : 8.8,
         );
+      } else {
+        // Mode Single Trip Focus (atau hanya 1 perjalanan):
+        // Tampilkan 1 Marker Panah Hitam-Putih (▲) di titik awal dan 1 Titik Pink Outline Hitam (●) di titik tujuan
+        final _ProjectedRoute focused = projectedRoutes.lastWhere(
+          (_ProjectedRoute r) => r.isSelected,
+          orElse: () => projectedRoutes.last,
+        );
+        final List<Offset> pts = focused.screenPoints;
+        if (pts.isNotEmpty) {
+          if (pts.length >= 2) {
+            Map2DMarkers.drawEndPinkMarker(
+              canvas,
+              pts.last,
+              radius: miniMap ? 5.0 : 6.0,
+              emphasized: true,
+            );
+          }
+          final double angleRad =
+              RouteGeometrySimplifier.computeStartSegmentAngleRad(pts);
+          Map2DMarkers.drawStartArrowMarker(
+            canvas,
+            pts.first,
+            angleRad: angleRad,
+            radius: miniMap ? 7.6 : 9.2,
+          );
+        }
       }
     }
 
@@ -1364,7 +1615,7 @@ class _DarkRouteOverlayPainter extends CustomPainter {
 
   void _drawSpeedHeatmapPolyline(Canvas canvas, List<Offset> pts) {
     final Paint segPaint = Paint()
-      ..strokeWidth = overlayStyle.lineWidth + 0.8
+      ..strokeWidth = overlayStyle.lineWidth + 1.2
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
 
@@ -1393,7 +1644,7 @@ class _DarkRouteOverlayPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DarkRouteOverlayPainter oldDelegate) {
+  bool shouldRepaint(covariant _GtaRouteOverlayPainter oldDelegate) {
     return oldDelegate.entries != entries ||
         oldDelegate.selectedRouteId != selectedRouteId ||
         oldDelegate.viewport != viewport ||

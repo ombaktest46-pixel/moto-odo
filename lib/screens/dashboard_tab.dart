@@ -188,11 +188,8 @@ class DashboardTab extends StatelessWidget {
           state: state,
           onTapLeft: () => showMaintenanceSheet(context, state),
           onTapRight: () {
-            final TripRecord? displayedTrip = state.latestTripWithValidRoute;
             if (state.isRunning) {
               showCockpitSheet(context, state);
-            } else if (displayedTrip != null) {
-              showTripDetailSheet(context, state, displayedTrip);
             } else {
               state.selectTab(1);
             }

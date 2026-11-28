@@ -397,11 +397,11 @@ void main() {
 
       expect(DarkMapTileProvider.userAgentPackageName, 'com.motoodo.app');
       expect(
-        DarkMapTileProvider.osmTileUrlTemplate,
-        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        DarkMapTileProvider.openFreeMapStyleUrl,
+        'https://tiles.openfreemap.org/styles/positron',
       );
       expect(find.text('Semua Rute'), findsOneWidget);
-      expect(find.text('© OpenStreetMap'), findsOneWidget);
+      expect(find.textContaining('© OpenStreetMap'), findsOneWidget);
 
       await tester.tap(find.text('Day'));
       await tester.pump();
@@ -412,13 +412,18 @@ void main() {
       expect(find.text('Rute Offline'), findsOneWidget);
     });
 
-    testWidgets('Dashboard bottom MotoOdoGtaWidgetCard and HistoryTab All Trips Map render without overflow', (
+    testWidgets('Dashboard bottom MotoOdoGtaWidgetCard (with Pasang Widget button & All-Trips map) and HistoryTab render without overflow', (
       WidgetTester tester,
     ) async {
       DarkMapTileProvider.instance.setNetworkDisabledForTests(true);
       const MethodChannel channel = MethodChannel('com.motoodo.app/telemetry');
+      bool pinRequested = false;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'requestPinWidget') {
+          pinRequested = true;
+          return <String, dynamic>{'supported': true, 'pinned': true};
+        }
         if (call.method == 'snapshot') {
           return <String, dynamic>{
             'total': 514900.0,
@@ -477,7 +482,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(MotoOdoGtaWidgetCard), findsOneWidget);
+      expect(find.text('Pasang Widget'), findsOneWidget);
       expect(find.textContaining('Trip A'), findsWidgets);
+
+      await tester.scrollUntilVisible(
+        find.text('Pasang Widget'),
+        150.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pasang Widget'));
+      await tester.pump();
+      expect(pinRequested, isTrue);
 
       await tester.pumpWidget(
         MaterialApp(

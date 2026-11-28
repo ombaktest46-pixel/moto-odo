@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../core/app_state.dart';
 import '../core/asset_registry.dart';
+import '../core/dark_map_engine.dart';
 import '../core/formatters.dart';
 import '../theme/app_theme.dart';
 import 'odo_svg_icon.dart';
@@ -10,9 +11,10 @@ import 'route_canvas.dart';
 
 /// Kartu Widget 4×2 (rasio target 2:1) reusable di bagian paling bawah Dashboard.
 /// - KIRI (50% = area 2×2): Nama motor / MOTO ODO, Total Odometer besar + km, Trip A satu baris,
-///   dan tepat TIGA ikon perawatan sejajar: Oli | Rem | Servis.
-/// - KANAN (50% = area 2×2): Mini-map 2D navy, rute pink, panah awal, titik pink akhir,
-///   kompas N, dan badge jarak.
+///   tepat TIGA ikon perawatan sejajar (Oli | Rem | Servis), dan tombol "+ Pasang Widget" ke Home Screen.
+/// - KANAN (50% = area 2×2): Mini-map Vector HD Gaya GTA VI yang auto-zoom (fit bounds + padding 15%)
+///   membungkus SEMUA riwayat perjalanan (allTrips) dengan garis rute neon pink, titik-titik riwayat,
+///   badge jarak total di pojok kiri atas, dan kompas N bulat hitam-putih di pojok kanan atas.
 class MotoOdoGtaWidgetCard extends StatelessWidget {
   const MotoOdoGtaWidgetCard({
     super.key,
@@ -51,6 +53,21 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
     return AppColors.active;
   }
 
+  Future<void> _handlePinWidget(BuildContext context) async {
+    final bool pinned = await state.requestPinHomeWidget();
+    if (!context.mounted) return;
+    if (!pinned) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tekan & tahan layar utama HP → pilih Widget → cari MOTO ODO (4×2)',
+          ),
+          duration: Duration(seconds: 4),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool miles = state.settings.useMiles;
@@ -68,27 +85,49 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
     );
 
     final List<MaintenanceItem> threeItems = state.widgetSummaryMaintenanceTiles;
-    final TripRecord? latestValidTrip = state.latestTripWithValidRoute;
-    final List<List<double>> routePoints = state.isRunning &&
-            state.activeRoute.isNotEmpty
-        ? state.activeRoute
-        : (latestValidTrip?.route ?? const <List<double>>[]);
-    final double? routeDistanceMeters = state.isRunning &&
-            state.activeRoute.isNotEmpty
-        ? state.activeDistanceMeters
-        : latestValidTrip?.distanceMeters;
 
-    final String? distanceBadge = (routePoints.isNotEmpty &&
-            routeDistanceMeters != null)
+    // Kumpulkan SEMUA rute dari seluruh riwayat perjalanan (allTrips) + rute aktif jika sedang berjalan
+    final List<MapRouteEntry> allRouteEntries = <MapRouteEntry>[];
+    double totalTripsDistanceMeters = 0.0;
+
+    for (final TripRecord trip in state.trips) {
+      totalTripsDistanceMeters += trip.distanceMeters;
+      if (trip.route.isNotEmpty) {
+        allRouteEntries.add(
+          MapRouteEntry(
+            id: trip.id,
+            points: trip.route,
+            selected: true,
+            distanceMeters: trip.distanceMeters,
+            title: trip.title,
+          ),
+        );
+      }
+    }
+
+    if (state.isRunning && state.activeRoute.isNotEmpty) {
+      totalTripsDistanceMeters += state.activeDistanceMeters;
+      allRouteEntries.add(
+        MapRouteEntry(
+          id: 'active_live_route',
+          points: state.activeRoute,
+          selected: true,
+          distanceMeters: state.activeDistanceMeters,
+        ),
+      );
+    }
+
+    final bool hasAnyRoutes = allRouteEntries.isNotEmpty;
+    final double badgeMeters = totalTripsDistanceMeters > 0.0
+        ? totalTripsDistanceMeters
+        : state.totalMeters;
+
+    final String? distanceBadge = hasAnyRoutes
         ? OdoFormatters.formatDistance(
-            routeDistanceMeters,
+            badgeMeters,
             miles: miles,
-            decimals: 2,
+            decimals: badgeMeters >= 100000.0 ? 1 : 2,
           )
-        : null;
-
-    final String? statusBadge = state.isLatestRouteFromOlderTrip
-        ? 'Rute terakhir tersedia'
         : null;
 
     final bool customBikeName =
@@ -101,10 +140,10 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
             constraints.maxWidth.isFinite ? constraints.maxWidth : 340.0;
         final double textScale =
             MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
-        // Rasio target 2:1, tinggi dapat menyesuaikan bila pembesaran teks aktif
+        // Rasio target 2:1 + ruang untuk tombol pill "Pasang Widget"
         final double targetHeight = math.max(
-          156.0,
-          (width * 0.50) * math.max(1.0, textScale * 0.92),
+          184.0,
+          (width * 0.54) * math.max(1.0, textScale * 0.92),
         );
 
         return Container(
@@ -117,154 +156,215 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // SISI KIRI (50% = Area 2×2): Nama Motor / MOTO ODO + Odometer + Trip A + 3 Ikon (Oli, Rem, Servis)
+                // SISI KIRI (50% = Area 2×2): Brand + Odometer + Trip A + 3 Ikon (Oli, Rem, Servis) + Tombol Pasang Widget
                 Expanded(
                   flex: 1,
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: AppRadius.tileBorder,
-                    child: InkWell(
-                      onTap: onTapLeft,
-                      borderRadius: AppRadius.tileBorder,
-                      child: Padding(
-                        padding: const EdgeInsets.only(
-                          left: 4.0,
-                          top: 2.0,
-                          right: 10.0,
-                          bottom: 2.0,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: <Widget>[
-                            if (customBikeName)
-                              Row(
-                                children: <Widget>[
-                                  const OdoSvgIcon(
-                                    AssetRegistry.brandLogo,
-                                    size: 16.0,
-                                  ),
-                                  const SizedBox(width: 6.0),
-                                  Expanded(
-                                    child: Text(
-                                      state.settings.bikeName.toUpperCase(),
-                                      style: AppTypography.labelMedium.copyWith(
-                                        color: AppColors.text,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.9,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                  child: Padding(
+                    padding: const EdgeInsets.only(
+                      left: 4.0,
+                      top: 2.0,
+                      right: 10.0,
+                      bottom: 2.0,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        InkWell(
+                          onTap: onTapLeft,
+                          borderRadius: AppRadius.smallBorder,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              if (customBikeName)
+                                Row(
+                                  children: <Widget>[
+                                    const OdoSvgIcon(
+                                      AssetRegistry.brandLogo,
+                                      size: 16.0,
                                     ),
-                                  ),
-                                ],
-                              )
-                            else
-                              const OdoWordmark(
-                                logoSize: 16.0,
-                                horizontal: true,
-                                fontSize: 11.5,
-                              ),
-                            const SizedBox(height: 4.0),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text.rich(
-                                TextSpan(
-                                  children: <InlineSpan>[
-                                    TextSpan(
-                                      text: odoValueStr,
-                                      style: AppTypography.displayMedium
-                                          .copyWith(
-                                        fontSize: 30.0,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: ' $unit',
-                                      style:
-                                          AppTypography.titleMedium.copyWith(
-                                        color: AppColors.secondary,
-                                        fontWeight: FontWeight.w500,
+                                    const SizedBox(width: 6.0),
+                                    Expanded(
+                                      child: Text(
+                                        state.settings.bikeName.toUpperCase(),
+                                        style:
+                                            AppTypography.labelMedium.copyWith(
+                                          color: AppColors.text,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.9,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                   ],
+                                )
+                              else
+                                const OdoWordmark(
+                                  logoSize: 16.0,
+                                  horizontal: true,
+                                  fontSize: 11.5,
+                                ),
+                              const SizedBox(height: 4.0),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: <InlineSpan>[
+                                      TextSpan(
+                                        text: odoValueStr,
+                                        style: AppTypography.displayMedium
+                                            .copyWith(
+                                          fontSize: 28.0,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: ' $unit',
+                                        style: AppTypography.titleMedium
+                                            .copyWith(
+                                          color: AppColors.secondary,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                ),
+                              ),
+                              Text(
+                                'Trip A  •  $tripAStr',
+                                style: AppTypography.labelMedium.copyWith(
+                                  color: AppColors.secondary,
                                 ),
                                 maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                            ),
-                            Text(
-                              'Trip A  •  $tripAStr',
-                              style: AppTypography.labelMedium.copyWith(
-                                color: AppColors.secondary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 8.0),
-                            // Tepat TIGA ikon sejajar: Oli | Rem | Servis
-                            Row(
-                              children: List<Widget>.generate(
-                                threeItems.length,
-                                (int idx) {
-                                  final MaintenanceItem item = threeItems[idx];
-                                  final Color iconColor =
-                                      maintenanceStatusColor(
-                                    item,
-                                    state.totalKm,
-                                  );
-                                  return Expanded(
-                                    child: Padding(
-                                      padding: EdgeInsets.only(
-                                        left: idx == 0 ? 0.0 : 6.0,
-                                      ),
-                                      child: Tooltip(
-                                        message:
-                                            '${item.name}: ${item.statusText(state.totalKm, miles: miles)}',
-                                        child: Container(
-                                          height: 38.0,
-                                          decoration: BoxDecoration(
-                                            color: AppColors.surface2,
-                                            borderRadius:
-                                                BorderRadius.circular(11.0),
-                                            border: Border.all(
-                                              color: AppColors.alpha(
-                                                iconColor,
-                                                0.32,
-                                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 6.0),
+
+                        // Tepat TIGA ikon sejajar: Oli | Rem | Servis
+                        GestureDetector(
+                          onTap: onTapLeft,
+                          child: Row(
+                            children: List<Widget>.generate(
+                              threeItems.length,
+                              (int idx) {
+                                final MaintenanceItem item = threeItems[idx];
+                                final Color iconColor = maintenanceStatusColor(
+                                  item,
+                                  state.totalKm,
+                                );
+                                return Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(
+                                      left: idx == 0 ? 0.0 : 5.0,
+                                    ),
+                                    child: Tooltip(
+                                      message:
+                                          '${item.name}: ${item.statusText(state.totalKm, miles: miles)}',
+                                      child: Container(
+                                        height: 34.0,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.surface2,
+                                          borderRadius:
+                                              BorderRadius.circular(10.0),
+                                          border: Border.all(
+                                            color: AppColors.alpha(
+                                              iconColor,
+                                              0.34,
                                             ),
                                           ),
-                                          child: Center(
-                                            child: OdoSvgIcon(
-                                              item.iconAsset,
-                                              size: 20.0,
-                                              color: iconColor,
-                                            ),
+                                        ),
+                                        child: Center(
+                                          child: OdoSvgIcon(
+                                            item.iconAsset,
+                                            size: 18.0,
+                                            color: iconColor,
                                           ),
                                         ),
                                       ),
                                     ),
-                                  );
-                                },
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6.0),
+
+                        // Tombol Pill Kontras Hijau/Teal "+ Pasang Widget" ke Home Screen
+                        SizedBox(
+                          width: double.infinity,
+                          height: 32.0,
+                          child: Material(
+                            color: AppColors.primary,
+                            borderRadius: AppRadius.pillBorder,
+                            child: InkWell(
+                              onTap: () => _handlePinWidget(context),
+                              borderRadius: AppRadius.pillBorder,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10.0,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: AppRadius.pillBorder,
+                                  border: Border.all(
+                                    color: AppColors.alpha(
+                                      AppColors.active,
+                                      0.55,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: <Widget>[
+                                    const Icon(
+                                      Icons.add_to_home_screen_rounded,
+                                      size: 14.5,
+                                      color: AppColors.text,
+                                    ),
+                                    const SizedBox(width: 5.0),
+                                    Flexible(
+                                      child: Text(
+                                        'Pasang Widget',
+                                        style:
+                                            AppTypography.labelSmall.copyWith(
+                                          color: AppColors.text,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 11.0,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
 
-                // SISI KANAN (50% = Area 2×2): Mini-Map 2D Navy + Rute Pink + Panah Awal + Titik Pink Akhir + Kompas N + Badge Jarak
+                // SISI KANAN (50% = Area 2×2): Mini-Map Vector HD GTA VI yang Auto-Zoom Membungkus SEMUA Riwayat Perjalanan
                 Expanded(
                   flex: 1,
                   child: RouteCanvas(
-                    points: routePoints,
+                    points: const <List<double>>[],
+                    multiRoutes: allRouteEntries,
                     height: targetHeight - 24.0,
                     interactive: false,
                     showPreviewWhenEmpty: true,
+                    fitPaddingFraction: 0.15,
+                    cameraTiltDeg: 38.0,
                     distanceBadgeText: distanceBadge,
-                    statusBadgeText: statusBadge,
+                    distanceBadgeTopLeft: true,
                     fallbackCenterLon: state.lastLon,
                     fallbackCenterLat: state.lastLat,
                     borderRadius: AppRadius.tileBorder,

@@ -1,8 +1,11 @@
 package com.motoodo.app
 
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.WindowManager
@@ -159,6 +162,33 @@ class MainActivity : FlutterActivity() {
                         editor.apply()
                         OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(true)
+                    }
+                    "requestPinWidget" -> {
+                        OdoWidgetUpdater.updateAllWidgets(this)
+                        val manager = AppWidgetManager.getInstance(this)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            manager.isRequestPinAppWidgetSupported
+                        ) {
+                            val provider = ComponentName(this, MotoOdoWidgetProvider::class.java)
+                            val pinned = try {
+                                manager.requestPinAppWidget(provider, null, null)
+                            } catch (_: Exception) {
+                                false
+                            }
+                            result.success(
+                                mapOf(
+                                    "supported" to true,
+                                    "pinned" to pinned
+                                )
+                            )
+                        } else {
+                            result.success(
+                                mapOf(
+                                    "supported" to false,
+                                    "pinned" to false
+                                )
+                            )
+                        }
                     }
                     "snapshot" -> {
                         val isRunning = prefs.contains("activeStart")

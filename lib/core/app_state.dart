@@ -945,6 +945,23 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  /// Render ulang snapshot widget terbaru dan munculkan dialog Android Pin Widget (requestPinWidget)
+  /// untuk `MotoOdoWidgetProvider` (4x2). Mengembalikan `true` jika dialog pin native berhasil dipicu.
+  Future<bool> requestPinHomeWidget() async {
+    await syncWidgetState();
+    final dynamic res = await _invokeNative(
+      'requestPinWidget',
+      <String, dynamic>{
+        'name': 'MotoOdoWidgetProvider',
+        'androidName': 'MotoOdoWidgetProvider',
+      },
+    );
+    if (res is Map) {
+      return res['supported'] == true && res['pinned'] == true;
+    }
+    return res == true;
+  }
+
   void _applyWidgetNavTarget(String rawTarget) {
     final String target = rawTarget.trim().toLowerCase();
     if (target.startsWith('trip:')) {
