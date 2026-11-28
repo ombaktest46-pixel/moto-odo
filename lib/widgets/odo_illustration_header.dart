@@ -10,7 +10,6 @@ class OdoIllustrationHeader extends StatelessWidget {
     this.contentHeight = AppLayout.subHeaderHeight,
     this.trailing,
     this.badge,
-    this.showIllustrations = true,
   });
 
   final String illustrationAsset;
@@ -19,101 +18,85 @@ class OdoIllustrationHeader extends StatelessWidget {
   final double contentHeight;
   final Widget? trailing;
   final Widget? badge;
-  final bool showIllustrations;
 
   @override
   Widget build(BuildContext context) {
-    final double topInset = MediaQuery.viewPaddingOf(context).top > 0
-        ? MediaQuery.viewPaddingOf(context).top
-        : MediaQuery.paddingOf(context).top;
-    final double minTotalHeight = topInset + contentHeight;
+    final double topInset = MediaQuery.paddingOf(context).top;
+    final double totalHeight = topInset + contentHeight;
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        minWidth: double.infinity,
-        minHeight: minTotalHeight,
-      ),
-      child: IntrinsicHeight(
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            if (showIllustrations)
-              Positioned.fill(
-                child: Image.asset(
-                  illustrationAsset,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
-                ),
-              )
-            else
-              const Positioned.fill(
-                child: ColoredBox(color: AppColors.surface),
-              ),
-            const Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: <double>[0.0, 0.5, 1.0],
-                    colors: <Color>[
-                      Color(0x590B1112),
-                      Color(0x260B1112),
-                      Color(0xFF0B1112),
-                    ],
-                  ),
-                ),
+    return SizedBox(
+      width: double.infinity,
+      height: totalHeight,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Image.asset(
+            illustrationAsset,
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+          ),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: <double>[0.0, 0.48, 1.0],
+                colors: <Color>[
+                  Color(0x590B1112),
+                  Color(0x260B1112),
+                  Color(0xFF0B1112),
+                ],
               ),
             ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppLayout.gutter,
-                topInset + AppSpacing.s12,
-                AppLayout.gutter,
-                AppSpacing.s16,
-              ),
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: <Widget>[
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          if (badge != null) ...<Widget>[
-                            badge!,
-                            const SizedBox(height: AppSpacing.s8),
-                          ],
-                          Text(
-                            title,
-                            style: AppTypography.titleLarge,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: AppSpacing.s4),
-                          Text(
-                            subtitle,
-                            style: AppTypography.labelMedium.copyWith(
-                              color: AppColors.secondary,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppLayout.gutter,
+              topInset + AppSpacing.s12,
+              AppLayout.gutter,
+              AppSpacing.s20,
+            ),
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        if (badge != null) ...<Widget>[
+                          badge!,
+                          const SizedBox(height: AppSpacing.s8),
                         ],
-                      ),
+                        Text(
+                          title,
+                          style: AppTypography.titleLarge,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: AppSpacing.s4),
+                        Text(
+                          subtitle,
+                          style: AppTypography.labelMedium.copyWith(
+                            color: AppColors.secondary,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
-                    if (trailing != null) ...<Widget>[
-                      const SizedBox(width: AppSpacing.s8),
-                      trailing!,
-                    ],
+                  ),
+                  if (trailing != null) ...<Widget>[
+                    const SizedBox(width: AppSpacing.s8),
+                    trailing!,
                   ],
-                ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -138,11 +121,14 @@ class OdoScrollPage extends StatelessWidget {
       ),
       children: <Widget>[
         header,
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppLayout.gutter),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
+        Transform.translate(
+          offset: const Offset(0.0, -8.0),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppLayout.gutter),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
           ),
         ),
       ],
