@@ -47,54 +47,17 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
     return AppColors.active;
   }
 
-  /// Memilih rute bermakna yang akan ditampilkan pada peta Widget 4x2:
-  /// - Saat GPS sedang aktif dan sudah melaju (>= 50 m): gunakan rute aktif live.
-  /// - Jika tidak, pilih trip terbaru dengan jarak bermakna (>= 100 m / 0,10 km) agar tidak pernah
-  ///   nyangkut pada trip uji coba mikro 0,01 km!
-  /// - Fallback ke trip terpanjang yang memiliki >= 2 titik GPS.
   static ({List<List<double>> route, double distanceMeters}) selectDisplayRoute(
     AppState state,
   ) {
-    if (state.isRunning &&
-        state.activeRoute.length >= 2 &&
-        state.activeDistanceMeters >= 50.0) {
+    if (state.settings.autoTracking) {
       return (
-        route: state.activeRoute,
-        distanceMeters: state.activeDistanceMeters,
+        route: state.isRunning ? state.activeRoute : const <List<double>>[],
+        distanceMeters: state.isRunning ? state.activeDistanceMeters : 0.0,
       );
     }
-
-    TripRecord? longestWithRoute;
-    for (final TripRecord trip in state.trips) {
-      if (trip.route.length >= 2) {
-        if (trip.distanceMeters >= 100.0) {
-          return (route: trip.route, distanceMeters: trip.distanceMeters);
-        }
-        if (longestWithRoute == null ||
-            trip.distanceMeters > longestWithRoute.distanceMeters) {
-          longestWithRoute = trip;
-        }
-      }
-    }
-
-    if (longestWithRoute != null) {
-      return (
-        route: longestWithRoute.route,
-        distanceMeters: longestWithRoute.distanceMeters,
-      );
-    }
-
-    if (state.isRunning && state.activeRoute.length >= 2) {
-      return (
-        route: state.activeRoute,
-        distanceMeters: state.activeDistanceMeters,
-      );
-    }
-
-    return (
-      route: const <List<double>>[],
-      distanceMeters: 0.0,
-    );
+    final trip = state.lastCompletedAutoTrackSession;
+    return (route: trip?.route ?? const <List<double>>[], distanceMeters: trip?.distanceMeters ?? 0.0);
   }
 
   Future<void> _handleToggleAutoTracking() async {
@@ -140,12 +103,8 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
         ? AppColors.danger
         : autoTrackingOn ? AppColors.active : AppColors.muted;
 
-    final double subDistanceMeters =
-        (state.isRunning && state.activeDistanceMeters > 0.0)
-            ? state.activeDistanceMeters
-            : state.tripAMeters;
     final String tripAStr = OdoFormatters.formatDistance(
-      subDistanceMeters,
+      state.tripAMeters,
       miles: miles,
       decimals: 1,
     );
@@ -155,13 +114,11 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
     final ({List<List<double>> route, double distanceMeters}) selectedRoute =
         selectDisplayRoute(state);
 
-    final String distanceBadge = selectedRoute.distanceMeters > 0.0
-        ? OdoFormatters.formatDistance(
+    final String distanceBadge = OdoFormatters.formatDistance(
             selectedRoute.distanceMeters,
             miles: miles,
             decimals: selectedRoute.distanceMeters >= 100000.0 ? 1 : 2,
-          )
-        : '';
+          );
 
     final bool customBikeName =
         state.settings.bikeName.trim().isNotEmpty &&
@@ -465,9 +422,9 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                     distanceBadgeText: distanceBadge,
                     speedKmh: state.speedKmh,
                     gpsHeadingDeg: state.headingDeg,
-                    liveLon: state.lastLon,
-                    liveLat: state.lastLat,
-                    isGpsRunning: state.isRunning,
+                    liveLon: selectedRoute.route.lastOrNull?.first,
+                    liveLat: selectedRoute.route.lastOrNull?.last,
+                    isGpsRunning: autoTrackingOn && state.isRunning,
                     height: targetHeight - 24.0,
                     onTap: onTapRight,
                   ),

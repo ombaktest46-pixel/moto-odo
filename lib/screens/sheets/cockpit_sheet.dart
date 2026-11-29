@@ -278,7 +278,7 @@ class _CockpitSheetState extends State<CockpitSheet> {
                               GtaMapLibre3DNavigationMap(
                                 routePoints: state.isRunning
                                     ? state.activeRoute
-                                    : state.latestSparklineRoute,
+                                    : state.lastCompletedAutoTrackSession?.route ?? const <List<double>>[],
                                 distanceBadgeText: OdoFormatters.formatDistance(
                                   state.isRunning
                                       ? state.activeDistanceMeters

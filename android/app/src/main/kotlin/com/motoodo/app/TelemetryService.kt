@@ -34,6 +34,26 @@ class TelemetryService : Service(), SensorEventListener {
         @Volatile
         private var activeInstance: TelemetryService? = null
 
+        var uiVisible = false
+            set(value) {
+                field = value
+                onFlutterSinkChanged()
+            }
+
+        // Called on the main looper, like location delivery and service commands.
+        fun finishSession(context: android.content.Context) {
+            val service = activeInstance
+            if (service != null && service.running) {
+                service.saveActive()
+                service.aborting = true
+                service.running = false
+                service.started = 0L
+                service.handler.removeCallbacks(service.checkpoint)
+            }
+            context.stopService(Intent(context, TelemetryService::class.java))
+            OdoWidgetUpdater.finalizeOrphanActiveTrip(context.getSharedPreferences("odo", 0))
+        }
+
         fun onFlutterSinkChanged() {
             val svc = activeInstance ?: return
             svc.handler.post { svc.syncPowerProfile() }
@@ -66,7 +86,7 @@ class TelemetryService : Service(), SensorEventListener {
             val safeDist = distMeters.coerceAtLeast(0.0)
             val safeTop = topKmh.coerceAtLeast(0.0)
             val isMeaningful = safeDist >= 5.0 || routeArr.length() >= 2
-            val hasPriorLastSession = !prefs.getString("lastAutoTrackSession", null).isNullOrBlank()
+            val isAuto = source == "auto_track"
 
             val sessionObj = JSONObject()
                 .put("id", "trip_$startMs")
@@ -79,7 +99,7 @@ class TelemetryService : Service(), SensorEventListener {
                 .put("source", source)
 
             val editor = prefs.edit()
-            if (isMeaningful) {
+            if (isAuto || isMeaningful) {
                 val history = try {
                     JSONArray(prefs.getString("history", "[]") ?: "[]")
                 } catch (_: Exception) {
@@ -87,9 +107,7 @@ class TelemetryService : Service(), SensorEventListener {
                 }
                 history.put(sessionObj)
                 editor.putString("history", history.toString())
-                editor.putString("lastAutoTrackSession", sessionObj.toString())
-            } else if (!hasPriorLastSession && routeArr.length() >= 1) {
-                editor.putString("lastAutoTrackSession", sessionObj.toString())
+                if (isAuto) editor.putString("lastAutoTrackSession", sessionObj.toString())
             }
             editor.apply()
         }
@@ -136,7 +154,7 @@ class TelemetryService : Service(), SensorEventListener {
     private val ticker = object : Runnable {
         override fun run() {
             tickerScheduled = false
-            if (!running || sink == null) return
+            if (!running || !uiVisible || sink == null) return
             if (SystemClock.elapsedRealtime() - lastFix > 5000) {
                 speed = 0.0
                 accuracy = -1.0
@@ -184,7 +202,7 @@ class TelemetryService : Service(), SensorEventListener {
      */
     private fun syncPowerProfile() {
         if (!running) return
-        val uiAttached = sink != null
+        val uiAttached = uiVisible && sink != null
 
         if (uiAttached) {
             if (!sensorsRegistered) {
@@ -360,6 +378,7 @@ class TelemetryService : Service(), SensorEventListener {
             }
             "ABORT" -> {
                 aborting = true
+                running = false
                 started = 0L
                 prefs.edit()
                     .remove("activeStart")
@@ -375,31 +394,8 @@ class TelemetryService : Service(), SensorEventListener {
                 return START_NOT_STICKY
             }
             "STOP" -> {
-                if (started > 0L) {
-                    val endMs = System.currentTimeMillis()
-                    persistCompletedSessionToPrefs(
-                        prefs = prefs,
-                        startMs = started,
-                        endMs = endMs,
-                        distMeters = distance,
-                        topKmh = top,
-                        routeArr = route,
-                        source = sessionSource
-                    )
-                    prefs.edit()
-                        .remove("activeRoute")
-                        .remove("activeStart")
-                        .remove("activeSessionDay")
-                        .remove("activeSessionSource")
-                        .remove("activeDistance")
-                        .remove("activeTop")
-                        .remove("activePaused")
-                        .apply()
-                    started = 0L
-                }
-                aborting = true
+                finishSession(this)
                 OdoWidgetUpdater.updateAllWidgets(this)
-                stopSelf()
                 return START_NOT_STICKY
             }
         }
@@ -434,7 +430,7 @@ class TelemetryService : Service(), SensorEventListener {
         // Jika terdapat sesi lama yang tertinggal dari hari sebelumnya, simpan dulu lalu mulai sesi baru hari ini
         val savedStart = prefs.getLong("activeStart", 0L)
         val savedDay = prefs.getString("activeSessionDay", null) ?: if (savedStart > 0L) localDayKey(savedStart) else todayKey
-        if (savedStart > 0L && savedDay != todayKey) {
+        if (savedStart > 0L && savedDay != todayKey && prefs.getString("activeSessionSource", "auto_track") == "auto_track") {
             val prevRoute = try {
                 JSONArray(prefs.getString("activeRoute", "[]") ?: "[]")
             } catch (_: Exception) {
@@ -462,7 +458,7 @@ class TelemetryService : Service(), SensorEventListener {
         }
 
         aborting = false
-        paused = false
+        paused = prefs.getBoolean("activePaused", false)
         isAlive = true
         activeInstance = this
         started = prefs.getLong("activeStart", nowMs).let { if (it > 0L) it else nowMs }
@@ -485,26 +481,28 @@ class TelemetryService : Service(), SensorEventListener {
         activeLocationForegroundMode = null
         running = true
 
-        startForeground(1, buildNotification(false))
+        startForeground(1, buildNotification(paused))
         renewMovingWakeLock()
 
         prefs.edit()
             .putLong("activeStart", started)
             .putString("activeSessionDay", sessionDay)
             .putString("activeSessionSource", sessionSource)
-            .putBoolean("activePaused", false)
+            .putBoolean("activePaused", paused)
             .apply()
         OdoWidgetUpdater.updateAllWidgets(this)
+        sink?.success(mapOf("running" to true, "paused" to paused, "activeDistance" to distance,
+            "activeRoute" to route.toString()))
         handler.postDelayed(checkpoint, 10_000L)
         syncPowerProfile()
         return START_STICKY
     }
 
     private fun accept(location: Location) {
-        // Filter akurasi GPS: abaikan titik dengan accuracy > 25.0 meter atau fix basi (> 5 detik)
-        if (!location.hasAccuracy() ||
+        // Background fixes may arrive as a batch. Never reuse a fix from before this session.
+        if (!running || aborting || location.time < started || !location.hasAccuracy() ||
             location.accuracy > 25.0f ||
-            SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos > 5_000_000_000L
+            SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos > 30_000_000_000L
         ) {
             return
         }
@@ -518,9 +516,9 @@ class TelemetryService : Service(), SensorEventListener {
         }
 
         // Rollover otomatis pergantian hari lokal saat Auto Track tetap ON melewati tengah malam
-        val nowMs = System.currentTimeMillis()
+        val nowMs = location.time
         val todayKey = localDayKey(nowMs)
-        if (started > 0L && sessionDay.isNotEmpty() && todayKey != sessionDay) {
+        if (sessionSource == "auto_track" && todayKey != sessionDay) {
             persistCompletedSessionToPrefs(
                 prefs = prefs,
                 startMs = started,
@@ -537,8 +535,10 @@ class TelemetryService : Service(), SensorEventListener {
             route = JSONArray().apply { put(JSONArray(listOf(lon, lat))) }
             previous = location
             lastWidgetDistance = 0.0
+            prefs.edit().putLong("widgetFixTime", location.time)
+                .putFloat("lastLon", lon.toFloat()).putFloat("lastLat", lat.toFloat()).apply()
             saveActive()
-            sink?.success(
+            if (uiVisible) sink?.success(
                 mapOf(
                     "activeDistance" to 0.0,
                     "activeRoute" to route.toString(),
@@ -556,7 +556,7 @@ class TelemetryService : Service(), SensorEventListener {
         val maxSpeedMps = 50.0 // 180 km/h
 
         // Filter lonjakan posisi tidak wajar (> 180 km/h) agar garis rute tidak melompat keluar jalan
-        if (old != null && dt > 0.0 && dt <= 15.0 && (meters / dt) > maxSpeedMps) {
+        if (old != null && dt > 0.0 && dt <= 30.0 && (meters / dt) > maxSpeedMps) {
             return
         }
 
@@ -583,6 +583,7 @@ class TelemetryService : Service(), SensorEventListener {
         if (!hadFirstPoint) {
             route.put(JSONArray(listOf(lon, lat)))
             prefs.edit()
+                .putLong("widgetFixTime", location.time)
                 .putFloat("lastLon", lon.toFloat())
                 .putFloat("lastLat", lat.toFloat())
                 .putFloat("lastHeading", heading.toFloat())
@@ -593,14 +594,15 @@ class TelemetryService : Service(), SensorEventListener {
             val shiftedFromLastWidget = lastWidgetLocation?.distanceTo(location) ?: Float.MAX_VALUE
             if (shiftedFromLastWidget >= 3.0f) {
                 prefs.edit()
-                    .putFloat("lastLon", lon.toFloat())
+                    .putLong("widgetFixTime", location.time)
+                .putFloat("lastLon", lon.toFloat())
                     .putFloat("lastLat", lat.toFloat())
                     .putFloat("lastHeading", heading.toFloat())
                     .apply()
             }
         }
 
-        sink?.success(
+        if (uiVisible) sink?.success(
             mapOf(
                 "lastLon" to lon,
                 "lastLat" to lat,
@@ -619,11 +621,11 @@ class TelemetryService : Service(), SensorEventListener {
         }
 
         // Dukung interval background 4 detik (dt bisa mencapai ~6–8 detik saat sinyal agak tertunda)
-        val moving = (raw > 0.8 || (dt in 0.5..12.0 && meters >= 4.5 && (meters / dt) >= 0.85)) &&
+        val moving = (raw > 0.8 || (dt in 0.5..30.0 && meters >= 4.5 && (meters / dt) >= 0.85)) &&
             (Build.VERSION.SDK_INT < 26 || !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond < 3.5f)
         speed = if (moving && raw <= maxSpeedMps) max(raw, if (dt > 0.0) meters / dt else 0.0) * 3.6 else 0.0
 
-        if (moving && dt in 0.1..15.0 && meters >= 1.5 && meters <= maxSpeedMps * dt) {
+        if (moving && dt in 0.1..30.0 && meters >= 1.5 && meters <= maxSpeedMps * dt) {
             renewMovingWakeLock()
             val maxReasonableMeters = max(raw, meters / dt) * dt + location.accuracy
             val delta = min(meters, maxReasonableMeters)
@@ -636,6 +638,7 @@ class TelemetryService : Service(), SensorEventListener {
             }
             route.put(JSONArray(listOf(lon, lat)))
             editor.putString("activeRoute", route.toString())
+                .putLong("widgetFixTime", location.time)
                 .putFloat("lastLon", lon.toFloat())
                 .putFloat("lastLat", lat.toFloat())
                 .putFloat("lastHeading", heading.toFloat())
@@ -648,7 +651,7 @@ class TelemetryService : Service(), SensorEventListener {
                 .apply()
             stateDirty = false
 
-            sink?.success(
+            if (uiVisible) sink?.success(
                 mapOf(
                     "activeDistance" to distance,
                     "activeRoute" to route.toString(),
@@ -671,7 +674,7 @@ class TelemetryService : Service(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (sink == null) return
+        if (!uiVisible || sink == null) return
         if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
             for (i in 0..2) gravity[i] = gravity[i] * 0.9 + event.values[i] * 0.1
             val measured = Math.toDegrees(atan2(-gravity[0], gravity[1]))

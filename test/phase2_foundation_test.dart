@@ -643,10 +643,11 @@ void main() {
       final AppState state = AppState();
       await state.refreshNativeSnapshot();
 
-      // Pastikan selectDisplayRoute melewati trip mikro 0,01 km (10m) dan memilih trip bermakna 4,54 km
+      // A newly enabled session starts at zero even when older routes exist.
       final ({List<List<double>> route, double distanceMeters}) selected =
           MotoOdoGtaWidgetCard.selectDisplayRoute(state);
-      expect(selected.distanceMeters, closeTo(4540.0, 1e-3));
+      expect(selected.distanceMeters, 0.0);
+      expect(selected.route, isEmpty);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -661,7 +662,7 @@ void main() {
       expect(find.byType(MotoOdoGtaWidgetCard), findsOneWidget);
       expect(find.byType(GtaMapLibre3DNavigationMap), findsOneWidget);
       expect(find.byType(RotatingNorthCompassBadge), findsOneWidget);
-      expect(find.text('4,54 km'), findsOneWidget);
+      expect(find.text('0,00 km'), findsWidgets);
       expect(find.text('GPS OFF'), findsNothing);
       expect(find.text('GPS ON • Merekam'), findsNothing);
       expect(find.text('Pasang Widget'), findsOneWidget);

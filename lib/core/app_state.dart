@@ -24,6 +24,7 @@ class TripRecord {
     required this.topSpeedKmh,
     required this.avgSpeedKmh,
     required this.route,
+    this.source = '',
     this.title = '',
     this.note = '',
   });
@@ -35,6 +36,7 @@ class TripRecord {
   final double topSpeedKmh;
   final double avgSpeedKmh;
   final List<List<double>> route;
+  final String source;
   final String title;
   final String note;
 
@@ -57,6 +59,7 @@ class TripRecord {
       topSpeedKmh: topSpeedKmh,
       avgSpeedKmh: avgSpeedKmh,
       route: route,
+      source: source,
       title: title ?? this.title,
       note: note ?? this.note,
     );
@@ -70,6 +73,7 @@ class TripRecord {
       'distance': distanceMeters,
       'top': topSpeedKmh,
       'average': avgSpeedKmh,
+      if (source.isNotEmpty) 'source': source,
       'title': title,
       'note': note,
       'route': route,
@@ -124,6 +128,7 @@ class TripRecord {
       topSpeedKmh: top.isFinite ? top : 0.0,
       avgSpeedKmh: avg.isFinite ? avg : 0.0,
       route: parsedRoute,
+      source: raw['source'] is String ? raw['source'] as String : '',
       title: (raw['title'] as String?) ?? '',
       note: (raw['note'] as String?) ?? '',
     );
@@ -682,6 +687,17 @@ class AppState extends ChangeNotifier {
   double get speedKmh => _speedKmh;
   double get headingDeg => _headingDeg;
   double get accuracyMeters => _accuracyMeters;
+  TripRecord? _lastNativeAutoSession;
+  TripRecord? get lastCompletedAutoTrackSession {
+    TripRecord? latest = _lastNativeAutoSession;
+    for (final trip in _trips) {
+      if (trip.source == 'auto_track' && (latest == null || trip.endMs >= latest.endMs)) {
+        latest = trip;
+      }
+    }
+    return latest;
+  }
+
   double get activeDistanceMeters => _activeDistanceMeters;
   Duration get activeDuration => Duration(milliseconds: _elapsedMs);
   double get leanDeg => _leanDeg;
@@ -1003,10 +1019,7 @@ class AppState extends ChangeNotifier {
         break;
       case 'start_tracking':
         _selectedTab = 0;
-        if (!_settings.autoTracking) {
-          unawaited(toggleAutoTracking(true));
-        }
-        unawaited(startTracking());
+        unawaited(toggleAutoTracking(true));
         break;
     }
   }
@@ -1282,6 +1295,17 @@ class AppState extends ChangeNotifier {
       if (histRaw != null) {
         _trips = _parseHistoryJson(histRaw);
       }
+      final rawLast = snap['lastAutoTrackSession'];
+      _lastNativeAutoSession = null;
+      if (rawLast is String) {
+        try {
+          final trip = TripRecord.tryFromDynamic(jsonDecode(rawLast));
+          if (trip?.source == 'auto_track') _lastNativeAutoSession = trip;
+        } on FormatException {
+          // Older installations can recover the session from history.
+        }
+      }
+      _activeDistanceMeters = (snap['activeDistance'] as num?)?.toDouble() ?? 0.0;
       final String? activeRouteRaw = snap['activeRoute'] as String?;
       if (activeRouteRaw != null) {
         _activeRoute = _parseRouteString(activeRouteRaw);
@@ -1393,7 +1417,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       await _invokeNative('stop');
-      await Future<void>.delayed(const Duration(milliseconds: 180));
       _isRunning = false;
       _isPaused = false;
       _speedKmh = 0.0;
@@ -1420,7 +1443,12 @@ class AppState extends ChangeNotifier {
     _settings = _settings.copyWith(autoTracking: enabled);
     await _persistSettings();
     notifyListeners();
+    if (enabled && !_locationPermissionGranted) {
+      await requestLocationPermission();
+    }
+    // A denied permission leaves Auto Track armed so the widget can show the GPS warning.
     await syncWidgetState(autoChanged: true);
+    await refreshNativeSnapshot();
   }
 
   Future<void> updateSettings(AppSettingsData updated) async {
@@ -1459,6 +1487,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _syncTripsToNative() async {
+    _lastNativeAutoSession = null;
     final List<Map<String, dynamic>> chronological = _trips.reversed
         .map((TripRecord t) => t.toJson())
         .toList(growable: false);

@@ -21,15 +21,12 @@ import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.tasks.Tasks
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.max
@@ -79,7 +76,8 @@ data class WidgetStateSnapshot(
     val lastLon: Double?,
     val lastLat: Double?,
     val lastHeadingDeg: Double,
-    val mapZoomBias: Int
+    val mapZoomBias: Int,
+    val fixTimeMs: Long
 )
 
 object OdoWidgetUpdater {
@@ -97,7 +95,7 @@ object OdoWidgetUpdater {
     const val NAV_MAINTENANCE = "maintenance"
     const val NAV_START_TRACKING = "start_tracking"
 
-    private val widgetExecutor = Executors.newFixedThreadPool(2)
+    private val widgetExecutor = Executors.newSingleThreadExecutor()
 
     @Volatile
     private var watchingGps = false
@@ -146,19 +144,7 @@ object OdoWidgetUpdater {
                     val available = gpsAvailable(app)
                     TelemetryService.sink?.success(mapOf("gpsAvailable" to available))
                     val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    if (available && prefs.getBoolean("autoTracking", true) && !TelemetryService.isAlive) {
-                        if (!prefs.contains("activeStart")) {
-                            val nowMs = System.currentTimeMillis()
-                            prefs.edit()
-                                .putLong("activeStart", nowMs)
-                                .putString("activeSessionDay", TelemetryService.localDayKey(nowMs))
-                                .putString("activeSessionSource", "auto_track")
-                                .putString("activeRoute", "[]")
-                                .putFloat("activeDistance", 0f)
-                                .putFloat("activeTop", 0f)
-                                .putBoolean("activePaused", false)
-                                .apply()
-                        }
+                    if (available && prefs.getBoolean("autoTracking", false) && !TelemetryService.isAlive) {
                         try {
                             ContextCompat.startForegroundService(
                                 app,
@@ -167,7 +153,7 @@ object OdoWidgetUpdater {
                         } catch (_: Exception) {
                         }
                     }
-                    updateAllWidgets(app, forceLocationQuery = available)
+                    updateAllWidgets(app)
                 }
             }
             ContextCompat.registerReceiver(
@@ -203,8 +189,7 @@ object OdoWidgetUpdater {
 
     fun updateAllWidgets(
         context: Context,
-        pendingResult: BroadcastReceiver.PendingResult? = null,
-        forceLocationQuery: Boolean = false
+        pendingResult: BroadcastReceiver.PendingResult? = null
     ) {
         val appContext = context.applicationContext
         observeGps(appContext)
@@ -219,7 +204,6 @@ object OdoWidgetUpdater {
                     return@execute
                 }
 
-                maybeRefreshLastKnownLocationSync(appContext, forceQuery = forceLocationQuery)
                 val snapshot = readSnapshot(appContext)
 
                 if (smallIds.isNotEmpty()) {
@@ -284,17 +268,6 @@ object OdoWidgetUpdater {
         observeGps(appContext)
         widgetExecutor.execute {
             try {
-                // Render awal cepat menggunakan tile dari cache lokal
-                val quickSnap = readSnapshot(appContext)
-                for (widgetId in appWidgetIds) {
-                    val options = manager.getAppWidgetOptions(widgetId)
-                    manager.updateAppWidget(
-                        widgetId,
-                        buildLargeRemoteViews(appContext, quickSnap, options, allowNetworkTiles = false)
-                    )
-                }
-
-                maybeRefreshLastKnownLocationSync(appContext, forceQuery = false)
                 val fullSnap = readSnapshot(appContext)
                 for (widgetId in appWidgetIds) {
                     val options = manager.getAppWidgetOptions(widgetId)
@@ -323,7 +296,7 @@ object OdoWidgetUpdater {
         val currentBias = prefs.getInt("widgetMapZoomBias", 0)
         val nextBias = (currentBias + delta).coerceIn(-4, 4)
         prefs.edit().putInt("widgetMapZoomBias", nextBias).apply()
-        updateAllWidgets(appContext, pendingResult, forceLocationQuery = false)
+        updateAllWidgets(appContext, pendingResult)
     }
 
     fun handleMapLocateReset(
@@ -333,69 +306,48 @@ object OdoWidgetUpdater {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putInt("widgetMapZoomBias", 0).apply()
-        updateAllWidgets(appContext, pendingResult, forceLocationQuery = true)
+        updateAllWidgets(appContext, pendingResult)
     }
 
-    private fun maybeRefreshLastKnownLocationSync(
-        context: Context,
-        forceQuery: Boolean
-    ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val hasCoords = prefs.contains("lastLon") && prefs.contains("lastLat")
-        val hasPerm = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-
-        if (!hasPerm || (hasCoords && !forceQuery)) return
-
-        try {
-            val loc = Tasks.await(
-                LocationServices.getFusedLocationProviderClient(context).lastLocation,
-                2000L,
-                TimeUnit.MILLISECONDS
-            )
-            if (loc != null && loc.longitude.isFinite() && loc.latitude.isFinite()) {
-                val editor = prefs.edit()
-                    .putFloat("lastLon", loc.longitude.toFloat())
-                    .putFloat("lastLat", loc.latitude.toFloat())
-                if (loc.hasBearing()) {
-                    editor.putFloat("lastHeading", loc.bearing)
-                }
-                editor.apply()
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    /**
-     * Toggle Auto Track dari Home Screen Widget:
-     * - Saat dinyalakan (OFF -> ON): mulai sesi baru hari ini (jarak & rute terpisah mulai 0,00 km),
-     *   dan nyalakan TelemetryService bila izin lokasi tersedia.
-     * - Saat dimatikan (ON -> OFF): hentikan TelemetryService, simpan sesi ke riwayat + lastAutoTrackSession,
-     *   lalu tampilkan jarak & rute dari sesi Auto Track terakhir tersebut.
-     */
     fun handleToggleAutoTracking(
         context: Context,
         pendingResult: BroadcastReceiver.PendingResult? = null
     ) {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val currentAuto = prefs.getBoolean("autoTracking", true)
-        val nextAuto = !currentAuto
-        prefs.edit()
-            .putBoolean("autoTracking", nextAuto)
-            .putBoolean("widgetChangedAutoTracking", true)
-            .apply()
+        setAutoTracking(appContext, !prefs.getBoolean("autoTracking", true), fromWidget = true)
+        updateAllWidgets(appContext, pendingResult)
+    }
 
-        if (nextAuto) {
-            startNewAutoTrackSession(appContext, prefs, pendingResult)
-        } else {
-            stopAndSaveAutoTrackSession(appContext, prefs, pendingResult)
+    fun setAutoTracking(context: Context, enabled: Boolean, fromWidget: Boolean = false) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val hasSession = prefs.contains("activeStart")
+        val activeAuto = hasSession && prefs.getString("activeSessionSource", "auto_track") == "auto_track"
+        prefs.edit().putBoolean("autoTracking", enabled)
+            .putBoolean("widgetChangedAutoTracking", fromWidget).apply()
+        if ((enabled && hasSession && !activeAuto) || (!enabled && activeAuto)) {
+            TelemetryService.finishSession(context)
+        }
+        if (enabled && (!activeAuto || !TelemetryService.isAlive)) {
+            val permitted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+            if (permitted) {
+                try {
+                    ContextCompat.startForegroundService(context, Intent(context, TelemetryService::class.java))
+                } catch (e: RuntimeException) {
+                    if (fromWidget) launchActivityTarget(context, NAV_START_TRACKING) else throw e
+                }
+            } else if (fromWidget) {
+                launchActivityTarget(context, NAV_START_TRACKING)
+            }
+        } else if (!enabled && !hasSession) {
+            // Cancel a pending foreground start when ON and OFF were tapped in quick succession.
+            context.stopService(Intent(context, TelemetryService::class.java))
+        }
+        prefs.edit().putInt("widgetMapZoomBias", 0).apply()
+        TelemetryService.sink?.success(mapOf("autoTracking" to enabled))
+        if (!enabled && activeAuto) {
+            TelemetryService.sink?.success(mapOf("running" to false, "paused" to false, "speed" to 0.0))
         }
     }
 
@@ -404,105 +356,6 @@ object OdoWidgetUpdater {
         pendingResult: BroadcastReceiver.PendingResult? = null
     ) {
         handleToggleAutoTracking(context, pendingResult)
-    }
-
-    private fun startNewAutoTrackSession(
-        appContext: Context,
-        prefs: SharedPreferences,
-        pendingResult: BroadcastReceiver.PendingResult?
-    ) {
-        val hasPerm = ContextCompat.checkSelfPermission(
-            appContext,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (!hasPerm) {
-            TelemetryService.sink?.success(mapOf("autoTracking" to true))
-            updateAllWidgets(appContext, pendingResult, forceLocationQuery = false)
-            launchActivityTarget(appContext, NAV_START_TRACKING)
-            return
-        }
-
-        val nowMs = System.currentTimeMillis()
-        val todayKey = TelemetryService.localDayKey(nowMs)
-        prefs.edit()
-            .putLong("activeStart", nowMs)
-            .putString("activeSessionDay", todayKey)
-            .putString("activeSessionSource", "auto_track")
-            .putString("activeRoute", "[]")
-            .putFloat("activeDistance", 0f)
-            .putFloat("activeTop", 0f)
-            .putBoolean("activePaused", false)
-            .putInt("widgetMapZoomBias", 0)
-            .apply()
-
-        try {
-            ContextCompat.startForegroundService(
-                appContext,
-                Intent(appContext, TelemetryService::class.java)
-            )
-            TelemetryService.sink?.success(
-                mapOf(
-                    "autoTracking" to true,
-                    "running" to true,
-                    "paused" to false,
-                    "activeDistance" to 0.0,
-                    "activeRoute" to "[]"
-                )
-            )
-        } catch (_: Exception) {
-            prefs.edit()
-                .remove("activeStart")
-                .remove("activeSessionDay")
-                .remove("activeSessionSource")
-                .apply()
-            TelemetryService.sink?.success(mapOf("autoTracking" to true))
-            updateAllWidgets(appContext, pendingResult, forceLocationQuery = false)
-            launchActivityTarget(appContext, NAV_START_TRACKING)
-            return
-        }
-
-        updateAllWidgets(appContext, pendingResult, forceLocationQuery = true)
-    }
-
-    private fun stopAndSaveAutoTrackSession(
-        appContext: Context,
-        prefs: SharedPreferences,
-        pendingResult: BroadcastReceiver.PendingResult?
-    ) {
-        var sentToAliveService = false
-        if (TelemetryService.isAlive) {
-            try {
-                appContext.startService(
-                    Intent(appContext, TelemetryService::class.java).setAction("STOP")
-                )
-                sentToAliveService = true
-            } catch (_: Exception) {
-                sentToAliveService = false
-            }
-        }
-
-        widgetExecutor.execute {
-            if (sentToAliveService) {
-                try {
-                    Thread.sleep(140L)
-                } catch (_: InterruptedException) {
-                }
-            }
-            if (prefs.contains("activeStart")) {
-                finalizeOrphanActiveTrip(prefs)
-            }
-            prefs.edit().putInt("widgetMapZoomBias", 0).apply()
-            TelemetryService.sink?.success(
-                mapOf(
-                    "autoTracking" to false,
-                    "running" to false,
-                    "paused" to false,
-                    "speed" to 0.0
-                )
-            )
-            updateAllWidgets(appContext, pendingResult, forceLocationQuery = false)
-        }
     }
 
     fun finalizeOrphanActiveTrip(prefs: SharedPreferences) {
@@ -570,17 +423,12 @@ object OdoWidgetUpdater {
         val maintMap = parseMaintenance(prefs.getString("widgetMaintenance", null), odoKm)
         val sessionSelection = resolveAutoTrackSession(prefs, autoTracking, isRunning)
 
-        val fallbackRoutePt = sessionSelection.sessionRoute.lastOrNull()
-        val lastLon: Double? = if (prefs.contains("lastLon")) {
-            prefs.getFloat("lastLon", 106.82715f).toDouble().takeIf { it.isFinite() }
-        } else {
-            fallbackRoutePt?.first
-        }
-        val lastLat: Double? = if (prefs.contains("lastLat")) {
-            prefs.getFloat("lastLat", -6.17539f).toDouble().takeIf { it.isFinite() }
-        } else {
-            fallbackRoutePt?.second
-        }
+        val end = sessionSelection.sessionRoute.lastOrNull()
+        val fixTime = prefs.getLong("widgetFixTime", 0L)
+        val currentFix = sessionSelection.isSessionActive && isRunning && end != null &&
+            fixTime >= prefs.getLong("activeStart", Long.MAX_VALUE)
+        val lastLon = if (currentFix) prefs.getFloat("lastLon", end!!.first.toFloat()).toDouble() else end?.first
+        val lastLat = if (currentFix) prefs.getFloat("lastLat", end!!.second.toFloat()).toDouble() else end?.second
         val lastHeadingDeg = prefs.getFloat("lastHeading", 0f).toDouble().let {
             if (it.isFinite()) ((it % 360.0) + 360.0) % 360.0 else 0.0
         }
@@ -601,7 +449,8 @@ object OdoWidgetUpdater {
             lastLon = lastLon,
             lastLat = lastLat,
             lastHeadingDeg = lastHeadingDeg,
-            mapZoomBias = mapZoomBias
+            mapZoomBias = mapZoomBias,
+            fixTimeMs = if (currentFix) fixTime else 0L
         )
     }
 
@@ -618,7 +467,7 @@ object OdoWidgetUpdater {
         isRunning: Boolean
     ): WidgetAutoTrackSelection {
         if (autoTracking) {
-            if (isRunning) {
+            if (isRunning && prefs.getString("activeSessionSource", "auto_track") == "auto_track") {
                 val todayKey = TelemetryService.localDayKey(System.currentTimeMillis())
                 val savedStart = prefs.getLong("activeStart", 0L)
                 val savedDay = prefs.getString("activeSessionDay", null)
@@ -645,101 +494,28 @@ object OdoWidgetUpdater {
             )
         }
 
-        // Auto Track OFF: tampilkan jarak & rute dari sesi Auto Track terakhir yang sudah selesai
-        val rawLastAuto = prefs.getString("lastAutoTrackSession", null)
-        if (!rawLastAuto.isNullOrBlank()) {
-            try {
-                val obj = JSONObject(rawLastAuto)
-                val dist = obj.optDouble("distance", 0.0).coerceAtLeast(0.0)
-                val pts = obj.optJSONArray("route")?.let { parseRouteArray(it) } ?: emptyList()
-                val id = obj.optString("id", "").takeIf { it.isNotEmpty() }
-                if (pts.isNotEmpty() || dist > 0.0) {
-                    return WidgetAutoTrackSelection(
-                        isSessionActive = false,
-                        hasCompletedSession = true,
-                        sessionId = id,
-                        sessionDistanceMeters = dist,
-                        sessionRoute = pts
-                    )
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        val rawHistory = prefs.getString("history", null)
-        if (!rawHistory.isNullOrBlank()) {
-            try {
-                val arr = JSONArray(rawHistory)
-                var latestAutoPts: List<Pair<Double, Double>>? = null
-                var latestAutoDist = 0.0
-                var latestAutoId: String? = null
-
-                var latestMeaningfulGpsPts: List<Pair<Double, Double>>? = null
-                var latestMeaningfulGpsDist = 0.0
-                var latestMeaningfulGpsId: String? = null
-
-                var anyGpsPts: List<Pair<Double, Double>>? = null
-                var anyGpsDist = 0.0
-                var anyGpsId: String? = null
-
-                for (i in 0 until arr.length()) {
-                    val tripObj = arr.optJSONObject(i) ?: continue
-                    val dist = tripObj.optDouble("distance", 0.0).coerceAtLeast(0.0)
-                    val src = tripObj.optString("source", "")
-                    val id = tripObj.optString("id", "").takeIf { it.isNotEmpty() }
-                    val routeArr = tripObj.optJSONArray("route") ?: continue
-                    val pts = parseRouteArray(routeArr)
-                    if (pts.size >= 2) {
-                        anyGpsPts = pts
-                        anyGpsDist = dist
-                        anyGpsId = id
-                        if (src == "auto_track") {
-                            latestAutoPts = pts
-                            latestAutoDist = dist
-                            latestAutoId = id
-                        }
-                        if (dist >= 50.0) {
-                            latestMeaningfulGpsPts = pts
-                            latestMeaningfulGpsDist = dist
-                            latestMeaningfulGpsId = id
-                        }
-                    }
-                }
-
-                when {
-                    latestAutoPts != null -> return WidgetAutoTrackSelection(
-                        isSessionActive = false,
-                        hasCompletedSession = true,
-                        sessionId = latestAutoId,
-                        sessionDistanceMeters = latestAutoDist,
-                        sessionRoute = latestAutoPts
-                    )
-                    latestMeaningfulGpsPts != null -> return WidgetAutoTrackSelection(
-                        isSessionActive = false,
-                        hasCompletedSession = true,
-                        sessionId = latestMeaningfulGpsId,
-                        sessionDistanceMeters = latestMeaningfulGpsDist,
-                        sessionRoute = latestMeaningfulGpsPts
-                    )
-                    anyGpsPts != null -> return WidgetAutoTrackSelection(
-                        isSessionActive = false,
-                        hasCompletedSession = true,
-                        sessionId = anyGpsId,
-                        sessionDistanceMeters = anyGpsDist,
-                        sessionRoute = anyGpsPts
-                    )
-                }
-            } catch (_: Exception) {
-            }
-        }
-
+        val completed = lastAutoSession(prefs)
         return WidgetAutoTrackSelection(
             isSessionActive = false,
-            hasCompletedSession = false,
-            sessionId = null,
-            sessionDistanceMeters = 0.0,
-            sessionRoute = emptyList()
+            hasCompletedSession = completed != null,
+            sessionId = completed?.optString("id"),
+            sessionDistanceMeters = completed?.optDouble("distance", 0.0) ?: 0.0,
+            sessionRoute = completed?.optJSONArray("route")?.let(::parseRouteArray).orEmpty()
         )
+    }
+
+    fun lastAutoSession(prefs: SharedPreferences): JSONObject? {
+        val cached = prefs.getString("lastAutoTrackSession", null)?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        }
+        if (cached?.optString("source") == "auto_track") return cached
+        val history = runCatching { JSONArray(prefs.getString("history", "[]")) }.getOrNull() ?: return null
+        var latest: JSONObject? = null
+        for (i in 0 until history.length()) {
+            val trip = history.optJSONObject(i) ?: continue
+            if (trip.optString("source") == "auto_track" && trip.optLong("end") >= (latest?.optLong("end") ?: 0L)) latest = trip
+        }
+        return latest
     }
 
     private fun parseMaintenance(
@@ -1063,6 +839,7 @@ object OdoWidgetUpdater {
             lastLat = snapshot.lastLat,
             lastHeadingDeg = snapshot.lastHeadingDeg,
             zoomBias = snapshot.mapZoomBias,
+            fixTimeMs = snapshot.fixTimeMs,
             highContrast = snapshot.highContrast,
             allowNetworkTiles = allowNetworkTiles
         )
@@ -1142,6 +919,7 @@ object OdoWidgetUpdater {
         lastLat: Double? = null,
         lastHeadingDeg: Double = 0.0,
         zoomBias: Int = 0,
+        fixTimeMs: Long = 0L,
         highContrast: Boolean = false,
         allowNetworkTiles: Boolean = true
     ): Bitmap {
@@ -1162,7 +940,8 @@ object OdoWidgetUpdater {
             isSessionActive = session.isSessionActive,
             zoomBias = zoomBias
         )
-        val tiles = WidgetVectorTileManager.loadTilesForViewport(
+        val hasPosition = sampledRoute.isNotEmpty() || (lastLon != null && lastLat != null)
+        val tiles = if (!hasPosition) emptyList() else WidgetVectorTileManager.loadTilesForViewport(
             context = context,
             viewport = viewport,
             allowNetwork = allowNetworkTiles
@@ -1246,13 +1025,8 @@ object OdoWidgetUpdater {
                 drawLiveMotorcycleMarker(canvas, sx, sy, startHeading, density, isLive = false)
                 drawDestinationPinkDot(canvas, ex, ey, density)
             }
-        } else {
-            val anchorPt = when {
-                screenPts.isNotEmpty() -> screenPts.last()
-                lastLon != null && lastLat != null && lastLon.isFinite() && lastLat.isFinite() ->
-                    viewport.lonLatToScreen(lastLon, lastLat)
-                else -> Pair(w * 0.5f, h * 0.52f)
-            }
+        } else if (screenPts.isNotEmpty()) {
+            val anchorPt = screenPts.last()
             drawLiveMotorcycleMarker(
                 canvas = canvas,
                 cx = anchorPt.first,
@@ -1261,6 +1035,15 @@ object OdoWidgetUpdater {
                 density = density,
                 isLive = session.isSessionActive
             )
+        }
+
+        if (!hasPosition) {
+            val label = if (session.isSessionActive) "Menunggu lokasi GPS" else "Belum ada rute GPS"
+            canvas.drawText(label, w / 2, h / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_SECONDARY
+                textAlign = Paint.Align.CENTER
+                textSize = 10f * density
+            })
         }
 
         // 5. Badge Pojok Kiri Atas: Jarak khusus sesi Auto Track (AUTO • x,xx km vs AKHIR • x,xx km)
@@ -1282,11 +1065,20 @@ object OdoWidgetUpdater {
         drawNorthCompassBadge(canvas, w, density)
 
         // 7. Indikator jam refresh berkala di Pojok Kanan Bawah saat Auto Track aktif
-        if (session.isSessionActive) {
-            val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        if (session.isSessionActive && fixTimeMs > 0L) {
+            val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date(fixTimeMs))
             drawBottomRightTimestamp(canvas, w, h, timeStr, density)
         }
 
+        if (hasPosition) {
+            val label = if (tiles.isEmpty()) "Peta jalan belum tersedia" else "© OpenStreetMap · OpenFreeMap"
+            canvas.drawText(label, w - 5f * density, h - 22f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_TEXT
+                textAlign = Paint.Align.RIGHT
+                textSize = 7f * density
+                setShadowLayer(density, 0f, 0f, COLOR_START_DARK)
+            })
+        }
         canvas.restoreToCount(saveCount)
 
         val strokeW = max(1f, 1f * density)

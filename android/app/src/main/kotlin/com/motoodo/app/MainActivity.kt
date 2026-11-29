@@ -98,7 +98,7 @@ class MainActivity : FlutterActivity() {
                             this,
                             Intent(this, TelemetryService::class.java)
                         )
-                        OdoWidgetUpdater.updateAllWidgets(this, forceLocationQuery = true)
+                        OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(null)
                     }
                     "pause" -> {
@@ -114,14 +114,8 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "stop" -> {
-                        if (TelemetryService.isAlive) {
-                            startService(
-                                Intent(this, TelemetryService::class.java).setAction("STOP")
-                            )
-                        } else {
-                            OdoWidgetUpdater.finalizeOrphanActiveTrip(prefs)
-                            OdoWidgetUpdater.updateAllWidgets(this)
-                        }
+                        TelemetryService.finishSession(this)
+                        OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(null)
                     }
                     "reset" -> {
@@ -151,16 +145,17 @@ class MainActivity : FlutterActivity() {
                     }
                     "setHistory" -> {
                         val historyJson = call.argument<String>("history") ?: "[]"
-                        prefs.edit().putString("history", historyJson).apply()
+                        prefs.edit().putString("history", historyJson).remove("lastAutoTrackSession").apply()
                         OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(null)
                     }
                     "syncWidget" -> {
                         val editor = prefs.edit()
                         call.argument<Boolean>("autoTracking")?.let {
-                            if (!prefs.contains("autoTracking") || call.argument<Boolean>("autoChanged") == true) {
+                            if (call.argument<Boolean>("autoChanged") == true) {
+                                OdoWidgetUpdater.setAutoTracking(this, it)
+                            } else if (!prefs.contains("autoTracking")) {
                                 editor.putBoolean("autoTracking", it)
-                                editor.remove("widgetChangedAutoTracking")
                             }
                         }
                         call.argument<Boolean>("useMiles")?.let {
@@ -229,7 +224,7 @@ class MainActivity : FlutterActivity() {
                         } else {
                             0.0
                         }
-                        payload["lastAutoTrackSession"] = prefs.getString("lastAutoTrackSession", null)
+                        payload["lastAutoTrackSession"] = OdoWidgetUpdater.lastAutoSession(prefs)?.toString()
                         payload["running"] = isRunning
                         payload["gpsAvailable"] = OdoWidgetUpdater.gpsAvailable(this)
                         payload["paused"] = isPaused
@@ -411,9 +406,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        TelemetryService.uiVisible = true
+    }
+
+    override fun onStop() {
+        TelemetryService.uiVisible = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
-        if (getSharedPreferences("odo", 0).contains("activeStart") &&
+        val prefs = getSharedPreferences("odo", 0)
+        if ((prefs.contains("activeStart") || prefs.getBoolean("autoTracking", false)) &&
             ContextCompat.checkSelfPermission(
                 this,
                 android.Manifest.permission.ACCESS_FINE_LOCATION

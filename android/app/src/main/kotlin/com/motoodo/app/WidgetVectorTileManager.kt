@@ -1,6 +1,8 @@
 package com.motoodo.app
 
 import android.content.Context
+import android.os.SystemClock
+import java.util.concurrent.Executors
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -126,12 +128,7 @@ object WidgetVectorTileManager {
         return y.coerceIn(0.0, 1.0)
     }
 
-    /**
-     * Menghitung viewport Web Mercator North-Up untuk peta widget:
-     * - Saat sesi Auto Track ON & belum bergerak jauh (< 90m / < 2 titik): fokus jalan dekat Z15.8 di posisi GPS motor.
-     * - Saat sesi Auto Track ON & rute memanjang: auto-fit rute aktif + posisi GPS motor terkini (atau fokus ke posisi motor bila user menekan Zoom +).
-     * - Saat sesi Auto Track OFF: auto-fit seluruh garis rute sesi Auto Track terakhir yang sudah selesai.
-     */
+    // Follow the current fix while recording, and fit the saved route when stopped.
     fun computeViewport(
         widthPx: Int,
         heightPx: Int,
@@ -144,42 +141,18 @@ object WidgetVectorTileManager {
         val safeW = max(120, widthPx)
         val safeH = max(96, heightPx)
 
-        val focusPts = ArrayList<Pair<Double, Double>>(route.size + 1)
-        focusPts.addAll(route)
-        if (isSessionActive &&
-            liveLon != null && liveLat != null &&
-            liveLon.isFinite() && liveLat.isFinite() &&
-            liveLon in -180.0..180.0 && liveLat in -90.0..90.0
-        ) {
-            val last = focusPts.lastOrNull()
-            if (last == null || last.first != liveLon || last.second != liveLat) {
-                focusPts.add(Pair(liveLon, liveLat))
-            }
-        }
-
-        val anchorLon = when {
-            isSessionActive && liveLon != null && liveLon.isFinite() -> liveLon
-            focusPts.isNotEmpty() -> focusPts.last().first
-            liveLon != null && liveLon.isFinite() -> liveLon
-            else -> DEFAULT_LON
-        }
-        val anchorLat = when {
-            isSessionActive && liveLat != null && liveLat.isFinite() -> liveLat
-            focusPts.isNotEmpty() -> focusPts.last().second
-            liveLat != null && liveLat.isFinite() -> liveLat
-            else -> DEFAULT_LAT
-        }
-
+        val anchorLon = liveLon ?: route.lastOrNull()?.first ?: DEFAULT_LON
+        val anchorLat = liveLat ?: route.lastOrNull()?.second ?: DEFAULT_LAT
         var centerNormX = lonToNormX(anchorLon)
         var centerNormY = latToNormY(anchorLat)
         var baseZoom = if (isSessionActive) 15.8 else 15.3
 
-        if (focusPts.size >= 2) {
+        if (!isSessionActive && route.size >= 2) {
             var minX = Double.POSITIVE_INFINITY
             var maxX = Double.NEGATIVE_INFINITY
             var minY = Double.POSITIVE_INFINITY
             var maxY = Double.NEGATIVE_INFINITY
-            for ((lon, lat) in focusPts) {
+            for ((lon, lat) in route) {
                 val nx = lonToNormX(lon)
                 val ny = latToNormY(lat)
                 if (nx < minX) minX = nx
@@ -192,7 +165,7 @@ object WidgetVectorTileManager {
             val maxSpan = max(spanX, spanY)
 
             // 2.2e-6 dalam Web Mercator setara ~88 meter di ekuator
-            val minMeaningfulSpan = if (isSessionActive) 2.2e-6 else 1.4e-6
+            val minMeaningfulSpan = 1.4e-6
             if (maxSpan >= minMeaningfulSpan) {
                 centerNormX = (minX + maxX) * 0.5
                 centerNormY = (minY + maxY) * 0.5
@@ -201,23 +174,12 @@ object WidgetVectorTileManager {
                 val effSpanX = max(spanX, 1.2e-6)
                 val effSpanY = max(spanY, 1.2e-6)
                 val worldSizePx = min(availW / effSpanX, availH / effSpanY)
-                val minZ = if (isSessionActive) 10.5 else 9.5
-                val maxZ = if (isSessionActive) 15.9 else 15.8
-                baseZoom = (ln(worldSizePx / 256.0) / ln(2.0)).coerceIn(minZ, maxZ)
+                baseZoom = (ln(worldSizePx / 256.0) / ln(2.0)).coerceIn(2.0, 15.8)
             }
         }
 
         val clampedBias = zoomBias.coerceIn(-4, 4)
-        val viewZoom = (baseZoom + clampedBias * 0.65).coerceIn(8.5, 17.0)
-
-        // Bila Auto Track ON dan pengguna menekan tombol '+' (zoom in), geser titik tengah mendekati posisi GPS motor terkini
-        if (isSessionActive && clampedBias > 0 && focusPts.isNotEmpty()) {
-            val liveNx = lonToNormX(anchorLon)
-            val liveNy = latToNormY(anchorLat)
-            val blend = (clampedBias * 0.25).coerceIn(0.0, 0.85)
-            centerNormX = centerNormX * (1.0 - blend) + liveNx * blend
-            centerNormY = centerNormY * (1.0 - blend) + liveNy * blend
-        }
+        val viewZoom = (baseZoom + clampedBias * 0.65).coerceIn(2.0, 17.0)
 
         return WidgetMapViewport(
             widthPx = safeW,
@@ -244,7 +206,7 @@ object WidgetVectorTileManager {
         val topY = (viewport.centerNormY - halfSpanY).coerceIn(0.0, 0.999999)
         val bottomY = (viewport.centerNormY + halfSpanY).coerceIn(0.0, 0.999999)
 
-        var tileZ = floor(viewport.viewZoom).toInt().coerceIn(8, 14)
+        var tileZ = floor(viewport.viewZoom).toInt().coerceIn(0, 14)
         var tx0: Int
         var tx1: Int
         var ty0: Int
@@ -257,7 +219,7 @@ object WidgetVectorTileManager {
             ty0 = floor(topY * n).toInt().coerceIn(0, n - 1)
             ty1 = floor(bottomY * n).toInt().coerceIn(0, n - 1)
             val count = (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
-            if (count <= 4 || tileZ <= 8) break
+            if (count <= 4 || tileZ == 0) break
             tileZ -= 1
         }
 
@@ -266,11 +228,16 @@ object WidgetVectorTileManager {
         val tileScreenSize = (tileNormSpan * viewport.worldPx).toFloat()
         val out = ArrayList<PositionedWidgetTile>(4)
 
+        val missing = mutableListOf<WidgetSlippyTileKey>()
         for (ty in ty0..ty1) {
             for (tx in tx0..tx1) {
                 if (out.size >= 4) break
                 val key = WidgetSlippyTileKey(tileZ, tx, ty)
-                val decoded = getOrFetchTile(context, key, allowNetwork) ?: continue
+                val decoded = getOrFetchTile(context, key, allowNetwork = false)
+                if (decoded == null) {
+                    missing.add(key)
+                    continue
+                }
                 if (!decoded.isEmpty) {
                     val originX = tx.toDouble() * tileNormSpan
                     val originY = ty.toDouble() * tileNormSpan
@@ -286,7 +253,33 @@ object WidgetVectorTileManager {
                 }
             }
         }
+        if (allowNetwork && missing.isNotEmpty()) fetchMissing(context.applicationContext, missing)
         return out
+    }
+
+    private val downloader = Executors.newSingleThreadExecutor()
+    private val inFlight = mutableSetOf<WidgetSlippyTileKey>()
+    private val retryAfter = mutableMapOf<WidgetSlippyTileKey, Long>()
+
+    private fun fetchMissing(context: Context, missing: List<WidgetSlippyTileKey>) {
+        val now = SystemClock.elapsedRealtime()
+        val batch = synchronized(inFlight) {
+            retryAfter.entries.removeAll { it.value <= now }
+            missing.filter { it !in retryAfter && inFlight.size < 8 && inFlight.add(it) }
+        }
+        if (batch.isEmpty()) return
+        downloader.execute {
+            var changed = false
+            for (key in batch) {
+                val tile = runCatching { getOrFetchTile(context, key, allowNetwork = true) }.getOrNull()
+                synchronized(inFlight) {
+                    inFlight.remove(key)
+                    if (tile == null) retryAfter[key] = SystemClock.elapsedRealtime() + 60_000L
+                }
+                if (tile != null) changed = true
+            }
+            if (changed) OdoWidgetUpdater.updateAllWidgets(context)
+        }
     }
 
     private fun getOrFetchTile(
