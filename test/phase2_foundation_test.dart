@@ -546,6 +546,23 @@ void main() {
             'tripA': 262900.0,
             'tripB': 12000.0,
             'history': jsonEncode(<Map<String, dynamic>>[
+              // Trip mikro 0,01 km (10 meter) paling baru — HARUS dilewati agar Widget 4x2 tidak nyangkut 0,01 km!
+              <String, dynamic>{
+                'id': 'trip_micro_10m',
+                'start': DateTime.now()
+                    .subtract(const Duration(minutes: 15))
+                    .millisecondsSinceEpoch,
+                'end': DateTime.now()
+                    .subtract(const Duration(minutes: 14))
+                    .millisecondsSinceEpoch,
+                'distance': 10.0,
+                'top': 4.0,
+                'average': 2.0,
+                'route': <List<double>>[
+                  <double>[106.8200, -6.1800],
+                  <double>[106.8201, -6.1800],
+                ],
+              },
               <String, dynamic>{
                 'id': 'trip_a',
                 'start': DateTime.now()
@@ -577,7 +594,7 @@ void main() {
               },
             ]),
             'activeRoute': '[]',
-            'running': false,
+            'running': true,
             'paused': false,
           };
         }
@@ -587,6 +604,11 @@ void main() {
       final AppState state = AppState();
       await state.refreshNativeSnapshot();
 
+      // Pastikan selectDisplayRoute melewati trip mikro 0,01 km (10m) dan memilih trip bermakna 4,54 km
+      final ({List<List<double>> route, double distanceMeters}) selected =
+          MotoOdoGtaWidgetCard.selectDisplayRoute(state);
+      expect(selected.distanceMeters, closeTo(4540.0, 1e-3));
+
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme,
@@ -595,27 +617,35 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 250));
 
       expect(find.byType(MotoOdoGtaWidgetCard), findsOneWidget);
       expect(find.byType(GtaMapLibre3DNavigationMap), findsOneWidget);
       expect(find.byType(RotatingNorthCompassBadge), findsOneWidget);
+      expect(find.text('4,54 km'), findsOneWidget);
       expect(find.text('GPS ON • Merekam'), findsOneWidget);
       expect(find.text('Pasang Widget'), findsOneWidget);
       expect(find.textContaining('Trip A'), findsWidgets);
+
+      // Verifikasi warna tombol GPS ON berubah menjadi MERAH (#DC2626) saat GPS aktif
+      final Material gpsMaterial = tester.widget<Material>(
+        find.byKey(const ValueKey<String>('widget_4x2_gps_toggle_btn')),
+      );
+      expect(gpsMaterial.color, MotoOdoGtaWidgetCard.gpsActiveRedFill);
 
       await tester.scrollUntilVisible(
         find.text('Pasang Widget'),
         150.0,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 250));
 
-      // Uji tombol kapsul GPS ON / OFF di dalam Widget 4x2 sinkron dengan Auto Tracking
-      await tester.tap(find.text('GPS ON • Merekam'));
-      await tester.pumpAndSettle();
+      // Uji toggle Auto Tracking di sisi kiri Widget 4x2 sinkron 100% dengan pengaturan Auto Tracking
+      await tester.tap(
+        find.byKey(const ValueKey<String>('widget_4x2_auto_tracking_btn')),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
       expect(state.settings.autoTracking, isFalse);
-      expect(find.text('GPS OFF'), findsOneWidget);
 
       await tester.tap(find.text('Pasang Widget'));
       await tester.pump();

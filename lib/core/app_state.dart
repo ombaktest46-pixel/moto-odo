@@ -1358,6 +1358,7 @@ class AppState extends ChangeNotifier {
       await _invokeNative('start');
       _isRunning = true;
       _isPaused = false;
+      await syncWidgetState();
     } finally {
       _busy = false;
       notifyListeners();
@@ -1391,9 +1392,18 @@ class AppState extends ChangeNotifier {
       _elapsedMs = 0;
       _activeRoute = <List<double>>[];
       await refreshNativeSnapshot();
+      await syncWidgetState();
     } finally {
       _busy = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> toggleGpsTracking() async {
+    if (_isRunning) {
+      await stopTracking();
+    } else {
+      await startTracking();
     }
   }
 
@@ -1401,11 +1411,6 @@ class AppState extends ChangeNotifier {
     _settings = _settings.copyWith(autoTracking: enabled);
     await _persistSettings();
     notifyListeners();
-    if (enabled && !_isRunning) {
-      await startTracking();
-    } else if (!enabled && _isRunning) {
-      await stopTracking();
-    }
     await syncWidgetState();
   }
 

@@ -43,6 +43,10 @@ open class OdoWidgetLargeProvider : AppWidgetProvider() {
                 val pendingResult = goAsync()
                 OdoWidgetUpdater.handleToggleTracking(context, pendingResult)
             }
+            OdoWidgetUpdater.ACTION_TOGGLE_AUTO_TRACKING -> {
+                val pendingResult = goAsync()
+                OdoWidgetUpdater.handleToggleAutoTracking(context, pendingResult)
+            }
             OdoWidgetUpdater.ACTION_REFRESH -> {
                 val pendingResult = goAsync()
                 OdoWidgetUpdater.updateAllWidgets(context, pendingResult)

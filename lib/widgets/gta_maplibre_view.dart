@@ -157,6 +157,18 @@ class _GtaMapLibre3DNavigationMapState
         widget.liveLat!.isFinite) {
       return LatLng(widget.liveLat!, widget.liveLon!);
     }
+    if (widget.routePoints.length >= 2) {
+      final ({double minLat, double maxLat, double minLon, double maxLon})? box =
+          RouteGeometrySimplifier.computeGeographicBounds(
+        <List<List<double>>>[widget.routePoints],
+      );
+      if (box != null) {
+        return LatLng(
+          (box.minLat + box.maxLat) * 0.5,
+          (box.minLon + box.maxLon) * 0.5,
+        );
+      }
+    }
     if (widget.routePoints.isNotEmpty && widget.routePoints.last.length >= 2) {
       final List<double> pt = widget.routePoints.last;
       return LatLng(pt[1], pt[0]);
@@ -168,6 +180,39 @@ class _GtaMapLibre3DNavigationMapState
       return LatLng(widget.liveLat!, widget.liveLon!);
     }
     return const LatLng(-6.175392, 106.827153);
+  }
+
+  /// Menentukan skala zoom 3D yang pas (tilt 60°):
+  /// - Saat GPS ON (live): zoom jalan raya dekat Z17.0 mengikuti posisi motor secara real-time.
+  /// - Saat GPS OFF (standby): hitung zoom pas berdasarkan rentang geografis rute terakhir
+  ///   (dibatasi [11.5 .. 16.5]) agar rute neon pink tampil utuh & proporsional di dalam Widget 4x2
+  ///   (tidak nyangkut zoom 0,01 km dan tidak terpotong keluar kotak!).
+  double _resolveTargetZoom() {
+    if (widget.isGpsRunning) {
+      return _navZoom;
+    }
+    if (widget.routePoints.length >= 2) {
+      final ({double minLat, double maxLat, double minLon, double maxLon})? box =
+          RouteGeometrySimplifier.computeGeographicBounds(
+        <List<List<double>>>[widget.routePoints],
+      );
+      if (box != null) {
+        final double spanX = (DarkMapViewport.lonToNormX(box.maxLon) -
+                DarkMapViewport.lonToNormX(box.minLon))
+            .abs();
+        final double spanY = (DarkMapViewport.latToNormY(box.minLat) -
+                DarkMapViewport.latToNormY(box.maxLat))
+            .abs();
+        final double maxSpan = math.max(spanX, spanY);
+        if (maxSpan > 1e-6) {
+          // Margin lega dengan kompensasi perspektif tilt 60° di kartu 4x2 (~170x188 px)
+          final double worldPx = 108.0 / maxSpan;
+          final double fitted = math.log(worldPx / 256.0) / math.ln2;
+          return fitted.clamp(11.5, 16.5);
+        }
+      }
+    }
+    return 16.2;
   }
 
   void _syncTelemetryToHeading() {
@@ -194,6 +239,7 @@ class _GtaMapLibre3DNavigationMapState
     if (ctrl == null || !_styleLoaded || !_isFollowing) return;
 
     final LatLng target = _resolveTargetLatLng();
+    final double zoom = _resolveTargetZoom();
     final double bearing = _headingCtrl.smoothBearing;
     final bool targetMoved = _lastCameraTarget == null ||
         (_lastCameraTarget!.latitude - target.latitude).abs() > 1e-6 ||
@@ -212,7 +258,7 @@ class _GtaMapLibre3DNavigationMapState
             CameraUpdate.newCameraPosition(
               CameraPosition(
                 target: target,
-                zoom: _navZoom,
+                zoom: zoom,
                 tilt: _navTilt,
                 bearing: bearing,
               ),
@@ -247,7 +293,7 @@ class _GtaMapLibre3DNavigationMapState
     final Map<String, dynamic> endpointsFc =
         RouteGeometrySimplifier.buildGeoJsonEndpointsCollection(
       entries,
-      includeStart: false,
+      includeStart: !widget.isGpsRunning,
       includeEnd: true,
       multiRouteNodes: false,
     );
@@ -309,7 +355,7 @@ class _GtaMapLibre3DNavigationMapState
                   styleString: GtaMapStyles.night,
                   initialCameraPosition: CameraPosition(
                     target: initialTarget,
-                    zoom: _navZoom,
+                    zoom: _resolveTargetZoom(),
                     tilt: _navTilt,
                     bearing: smoothBearing,
                   ),
@@ -359,11 +405,12 @@ class _GtaMapLibre3DNavigationMapState
               ),
 
             // Pojok Kiri Atas: Teks jarak trip aktif / terakhir dengan shadow hitam tipis
-            Positioned(
-              top: 8.0,
-              left: 8.0,
-              child: IgnorePointer(
-                child: Container(
+            if (widget.distanceBadgeText.isNotEmpty)
+              Positioned(
+                top: 8.0,
+                left: 8.0,
+                child: IgnorePointer(
+                  child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7.0,
                     vertical: 3.0,
