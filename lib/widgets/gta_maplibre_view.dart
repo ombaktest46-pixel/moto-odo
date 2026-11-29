@@ -87,6 +87,7 @@ class _GtaMapLibre3DNavigationMapState
   bool _styleLoaded = false;
   bool _isFollowing = true;
   bool _programmaticMove = false;
+  Offset? _pointerDownPos;
   double _lastCameraBearing = -999.0;
   LatLng? _lastCameraTarget;
 
@@ -346,11 +347,20 @@ class _GtaMapLibre3DNavigationMapState
           children: <Widget>[
             if (useNative)
               Listener(
-                onPointerMove: (_) {
-                  if (_isFollowing && !_programmaticMove) {
-                    setState(() => _isFollowing = false);
+                onPointerDown: (PointerDownEvent event) {
+                  _pointerDownPos = event.position;
+                },
+                onPointerMove: (PointerMoveEvent event) {
+                  final Offset? start = _pointerDownPos;
+                  if (start != null && _isFollowing && !_programmaticMove) {
+                    final Offset delta = event.position - start;
+                    if (delta.dx.abs() > 26.0 || delta.distance > 42.0) {
+                      setState(() => _isFollowing = false);
+                    }
                   }
                 },
+                onPointerUp: (_) => _pointerDownPos = null,
+                onPointerCancel: (_) => _pointerDownPos = null,
                 child: MapLibreMap(
                   styleString: GtaMapStyles.night,
                   initialCameraPosition: CameraPosition(
@@ -368,8 +378,10 @@ class _GtaMapLibre3DNavigationMapState
                   trackCameraPosition: true,
                   annotationOrder: const <AnnotationType>[],
                   gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
-                    Factory<PanGestureRecognizer>(PanGestureRecognizer.new),
                     Factory<ScaleGestureRecognizer>(ScaleGestureRecognizer.new),
+                    Factory<HorizontalDragGestureRecognizer>(
+                      HorizontalDragGestureRecognizer.new,
+                    ),
                   },
                   onMapCreated: (MapLibreMapController controller) {
                     _mapController = controller;
@@ -632,6 +644,18 @@ class _GtaMapLibreHistoryMapState extends State<GtaMapLibreHistoryMap> {
     return const LatLng(-6.175392, 106.827153);
   }
 
+  double _initialZoom(List<MapRouteEntry> entries) {
+    final DarkMapViewport vp = DarkMapViewport.fitMultiRoutes(
+      routes: entries.map((MapRouteEntry e) => e.points),
+      canvasSize: Size(360.0, widget.height.clamp(180.0, 900.0)),
+      padding: widget.height >= 420.0 ? 64.0 : 40.0,
+      paddingFraction: 0.18,
+      fallbackLon: widget.fallbackCenterLon,
+      fallbackLat: widget.fallbackCenterLat,
+    );
+    return vp.zoom.clamp(4.0, 16.5);
+  }
+
   Future<void> _syncGeoJsonAndFitBounds({bool animate = true}) async {
     final MapLibreMapController? ctrl = _controller;
     if (ctrl == null || !_styleLoaded) return;
@@ -669,16 +693,19 @@ class _GtaMapLibreHistoryMapState extends State<GtaMapLibreHistoryMap> {
 
     final LatLngBounds? bounds = _computeTargetBounds(entries);
     if (bounds != null) {
-      // Delay 150ms agar ukuran widget MapLibre sudah selesai layout sebelum animateCamera newLatLngBounds
       await Future<void>.delayed(const Duration(milliseconds: 150));
       if (!mounted || _controller != ctrl) return;
+      final bool isFullScreen = widget.height >= 420.0;
+      final double padH = isFullScreen ? 48.0 : 36.0;
+      final double padTop = isFullScreen ? 88.0 : 48.0;
+      final double padBottom = isFullScreen ? 88.0 : 40.0;
       try {
         final CameraUpdate update = CameraUpdate.newLatLngBounds(
           bounds,
-          left: 48,
-          top: 88,
-          right: 48,
-          bottom: 88,
+          left: padH,
+          top: padTop,
+          right: padH,
+          bottom: padBottom,
         );
         if (animate) {
           await ctrl.animateCamera(update);
@@ -714,8 +741,6 @@ class _GtaMapLibreHistoryMapState extends State<GtaMapLibreHistoryMap> {
     final BorderRadius resolvedRadius =
         widget.borderRadius ?? AppRadius.panelBorder;
 
-    // Jika mode Offline dipilih ATAU berjalan di lingkungan test non-Android/iOS,
-    // gunakan RouteCanvas vektor murni (ringan & 100% offline-safe).
     if (!useNative || _mapMode == DarkMapMode.offlineTachGrid) {
       return RouteCanvas(
         points: widget.points,
@@ -777,7 +802,7 @@ class _GtaMapLibreHistoryMapState extends State<GtaMapLibreHistoryMap> {
               styleString: _activeStyleAsset(),
               initialCameraPosition: CameraPosition(
                 target: _initialCenter(entries),
-                zoom: 12.0,
+                zoom: _initialZoom(entries),
                 tilt: 0.0,
                 bearing: 0.0,
               ),

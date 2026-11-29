@@ -21,6 +21,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
                 <action android:name="com.motoodo.app.ACTION_WIDGET_TOGGLE_TRACKING"/>
+                <action android:name="com.motoodo.app.ACTION_WIDGET_TOGGLE_AUTO_TRACKING"/>
                 <action android:name="com.motoodo.app.ACTION_WIDGET_REFRESH"/>
             </intent-filter>
             <meta-data

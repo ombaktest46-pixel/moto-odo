@@ -241,7 +241,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:singleLine="true"
-                android:text="Auto Tracking"
+                android:text="Auto Track"
                 android:textColor="@color/odo_text"
                 android:textSize="9sp" />
 
@@ -249,11 +249,13 @@
                 android:id="@+id/widget_large_auto_state"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
                 android:fontFamily="@font/inter_bold"
+                android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:singleLine="true"
-                android:text="ON"
+                android:text="ON • 0,00 km"
                 android:textColor="@color/odo_active"
                 android:textSize="8.5sp" />
         </LinearLayout>

@@ -62,10 +62,12 @@ class MainActivity : FlutterActivity() {
         ).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
                 TelemetryService.sink = events
+                TelemetryService.onFlutterSinkChanged()
             }
 
             override fun onCancel(arguments: Any?) {
                 TelemetryService.sink = null
+                TelemetryService.onFlutterSinkChanged()
             }
         })
 
@@ -77,11 +79,26 @@ class MainActivity : FlutterActivity() {
                 val prefs = getSharedPreferences("odo", 0)
                 when (call.method) {
                     "start" -> {
+                        if (!prefs.contains("activeStart")) {
+                            val nowMs = System.currentTimeMillis()
+                            val src = call.argument<String>("source")
+                                ?: if (prefs.getBoolean("autoTracking", true)) "auto_track" else "gps"
+                            prefs.edit()
+                                .putLong("activeStart", nowMs)
+                                .putString("activeSessionDay", TelemetryService.localDayKey(nowMs))
+                                .putString("activeSessionSource", src)
+                                .putString("activeRoute", "[]")
+                                .putFloat("activeDistance", 0f)
+                                .putFloat("activeTop", 0f)
+                                .putBoolean("activePaused", false)
+                                .putInt("widgetMapZoomBias", 0)
+                                .apply()
+                        }
                         ContextCompat.startForegroundService(
                             this,
                             Intent(this, TelemetryService::class.java)
                         )
-                        OdoWidgetUpdater.updateAllWidgets(this)
+                        OdoWidgetUpdater.updateAllWidgets(this, forceLocationQuery = true)
                         result.success(null)
                     }
                     "pause" -> {
@@ -102,13 +119,7 @@ class MainActivity : FlutterActivity() {
                                 Intent(this, TelemetryService::class.java).setAction("STOP")
                             )
                         } else {
-                            prefs.edit()
-                                .remove("activeStart")
-                                .remove("activeRoute")
-                                .remove("activeDistance")
-                                .remove("activeTop")
-                                .remove("activePaused")
-                                .apply()
+                            OdoWidgetUpdater.finalizeOrphanActiveTrip(prefs)
                             OdoWidgetUpdater.updateAllWidgets(this)
                         }
                         result.success(null)
@@ -117,6 +128,7 @@ class MainActivity : FlutterActivity() {
                         val key = call.argument<String>("trip") ?: "tripA"
                         require(key == "tripA" || key == "tripB")
                         prefs.edit().putFloat(key, 0f).apply()
+                        OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(null)
                     }
                     "calibrate" -> {
@@ -212,9 +224,18 @@ class MainActivity : FlutterActivity() {
                         payload["tripB"] = prefs.getFloat("tripB", 0f).toDouble()
                         payload["history"] = prefs.getString("history", "[]") ?: "[]"
                         payload["activeRoute"] = prefs.getString("activeRoute", "[]") ?: "[]"
+                        payload["activeDistance"] = if (isRunning) {
+                            prefs.getFloat("activeDistance", 0f).toDouble()
+                        } else {
+                            0.0
+                        }
+                        payload["lastAutoTrackSession"] = prefs.getString("lastAutoTrackSession", null)
                         payload["running"] = isRunning
                         payload["gpsAvailable"] = OdoWidgetUpdater.gpsAvailable(this)
                         payload["paused"] = isPaused
+                        if (prefs.contains("lastHeading")) {
+                            payload["heading"] = prefs.getFloat("lastHeading", 0f).toDouble()
+                        }
                         if (prefs.contains("lastLon") && prefs.contains("lastLat")) {
                             payload["lastLon"] = prefs.getFloat("lastLon", 106.82715f).toDouble()
                             payload["lastLat"] = prefs.getFloat("lastLat", -6.17539f).toDouble()
@@ -245,7 +266,10 @@ class MainActivity : FlutterActivity() {
                             .putFloat("tripA", tripAMeters.toFloat())
                             .putFloat("tripB", tripBMeters.toFloat())
                             .putString("history", historyJson)
+                            .remove("lastAutoTrackSession")
                             .remove("activeStart")
+                            .remove("activeSessionDay")
+                            .remove("activeSessionSource")
                             .remove("activeRoute")
                             .remove("activeDistance")
                             .remove("activeTop")

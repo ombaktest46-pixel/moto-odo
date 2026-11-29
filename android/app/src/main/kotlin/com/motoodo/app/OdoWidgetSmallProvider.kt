@@ -12,7 +12,7 @@ class OdoWidgetSmallProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        OdoWidgetUpdater.updateSmallWidgets(context, appWidgetManager, appWidgetIds)
+        OdoWidgetUpdater.updateSmallWidgets(context, appWidgetManager, appWidgetIds, goAsync())
     }
 
     override fun onEnabled(context: Context) {
@@ -37,10 +37,10 @@ class OdoWidgetSmallProvider : AppWidgetProvider() {
                 OdoWidgetUpdater.handleToggleAutoTracking(context, goAsync())
             }
             OdoWidgetUpdater.ACTION_TOGGLE_TRACKING -> {
-                OdoWidgetUpdater.handleToggleTracking(context)
+                OdoWidgetUpdater.handleToggleTracking(context, goAsync())
             }
             OdoWidgetUpdater.ACTION_REFRESH -> {
-                OdoWidgetUpdater.updateAllWidgets(context)
+                OdoWidgetUpdater.updateAllWidgets(context, goAsync())
             }
         }
     }
