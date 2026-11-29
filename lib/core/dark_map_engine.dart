@@ -439,20 +439,23 @@ class RouteGeometrySimplifier {
   static final LinkedHashMap<String, List<List<double>>> _decimatedRouteCache =
       LinkedHashMap<String, List<List<double>>>();
 
-  /// Simplifikasi koordinat GPS geografis (Douglas-Peucker, default tolerance = 0.00015 derajat ~16m)
-  /// Memangkas ~75-85% titik mentah (mis. 19.357 titik) tanpa mengubah bentuk tikungan jalan,
-  /// dan di-memoize di memori sehingga tidak pernah dihitung ulang di dalam build() atau paint().
+  /// Simplifikasi koordinat GPS geografis ultra-halus (Douglas-Peucker, default tolerance = 0.000015 derajat ~1.5m)
+  /// Hanya dipakai saat merender puluhan rute sekaligus (mis. 79 rute Semua Rute) agar tikungan tajam
+  /// tetap presisi mengikuti aspal jalan tanpa terpotong garis lurus.
+  /// Untuk trip tunggal / live tracking, gunakan semua titik GPS asli tanpa simplifikasi.
   static List<List<double>> simplifyRoute(
     List<List<double>> points, {
-    double tolerance = 0.00015,
+    double tolerance = 0.000015,
     String? cacheKey,
   }) {
     if (points.length <= 3 || tolerance <= 0.0) return points;
 
     final List<double> first = points.first;
     final List<double> last = points.last;
-    final String key = cacheKey ??
-        '${points.length}_${first[0].toStringAsFixed(5)}_${first[1].toStringAsFixed(5)}_${last[0].toStringAsFixed(5)}_${last[1].toStringAsFixed(5)}_${tolerance.toStringAsFixed(6)}';
+    final String tolStr = tolerance.toStringAsFixed(7);
+    final String key = cacheKey != null
+        ? '${cacheKey}_${points.length}_$tolStr'
+        : '${points.length}_${first[0].toStringAsFixed(5)}_${first[1].toStringAsFixed(5)}_${last[0].toStringAsFixed(5)}_${last[1].toStringAsFixed(5)}_$tolStr';
 
     final List<List<double>>? cached = _simplifiedGeoCache[key];
     if (cached != null) return cached;
@@ -543,12 +546,16 @@ class RouteGeometrySimplifier {
   static List<List<double>> decimateRouteForBudget(
     List<List<double>> rawRoute, {
     required int maxPointsPerRoute,
+    bool preserveRawPoints = false,
     String? cacheKey,
   }) {
+    if (preserveRawPoints) {
+      return rawRoute;
+    }
     final List<List<double>> simplified = simplifyRoute(
       rawRoute,
-      tolerance: 0.00015,
-      cacheKey: cacheKey != null ? 'rdp_$cacheKey' : null,
+      tolerance: 0.000015,
+      cacheKey: cacheKey != null ? 'rdp15_$cacheKey' : null,
     );
     if (simplified.length <= maxPointsPerRoute || maxPointsPerRoute < 2) {
       return simplified;
@@ -577,6 +584,197 @@ class RouteGeometrySimplifier {
       }
     }
     return sampled;
+  }
+
+  /// Membangun GeoJSON FeatureCollection RFC 7946 untuk MapLibre GL:
+  /// - Setiap perjalanan adalah Feature LineString TERPISAH (tidak pernah menggabungkan ujung trip A ke awal trip B).
+  /// - Untuk trip tunggal / live tracking, seluruh titik GPS asli dipertahankan 100% agar tikungan jalan akurat.
+  /// - Untuk multi-route (mis. 79 perjalanan sekaligus), hanya memakai Douglas-Peucker ultra-halus tolerance = 0.000015 (~1.5m).
+  static Map<String, dynamic> buildGeoJsonFeatureCollection(
+    List<MapRouteEntry> entries, {
+    bool simplifyMultiRoute = true,
+    double multiRouteTolerance = 0.000015,
+  }) {
+    final bool isMulti = entries.length > 1;
+    final List<Map<String, dynamic>> features = <Map<String, dynamic>>[];
+
+    for (final MapRouteEntry entry in entries) {
+      if (entry.points.length < 2) continue;
+      final List<List<double>> sourcePts =
+          (isMulti && simplifyMultiRoute)
+              ? simplifyRoute(
+                  entry.points,
+                  tolerance: multiRouteTolerance,
+                  cacheKey: 'gj_${entry.id}',
+                )
+              : entry.points;
+
+      final List<List<double>> coords = <List<double>>[];
+      for (final List<double> pt in sourcePts) {
+        if (pt.length >= 2 &&
+            pt[0].isFinite &&
+            pt[1].isFinite &&
+            pt[0] >= -180.0 &&
+            pt[0] <= 180.0 &&
+            pt[1] >= -90.0 &&
+            pt[1] <= 90.0) {
+          coords.add(<double>[pt[0], pt[1]]);
+        }
+      }
+      if (coords.length < 2) continue;
+
+      features.add(<String, dynamic>{
+        'type': 'Feature',
+        'id': entry.id,
+        'properties': <String, dynamic>{
+          'id': entry.id,
+          'selected': entry.selected,
+          'distanceMeters': entry.distanceMeters,
+        },
+        'geometry': <String, dynamic>{
+          'type': 'LineString',
+          'coordinates': coords,
+        },
+      });
+    }
+
+    return <String, dynamic>{
+      'type': 'FeatureCollection',
+      'features': features,
+    };
+  }
+
+  /// Membangun GeoJSON FeatureCollection untuk titik marker (start / end / multi-route node)
+  static Map<String, dynamic> buildGeoJsonEndpointsCollection(
+    List<MapRouteEntry> entries, {
+    bool includeStart = true,
+    bool includeEnd = true,
+    bool multiRouteNodes = false,
+  }) {
+    final List<Map<String, dynamic>> features = <Map<String, dynamic>>[];
+    final List<MapRouteEntry> valid =
+        entries.where((MapRouteEntry e) => e.points.isNotEmpty).toList();
+    if (valid.isEmpty) {
+      return <String, dynamic>{
+        'type': 'FeatureCollection',
+        'features': features,
+      };
+    }
+
+    bool isValidPt(List<double> pt) =>
+        pt.length >= 2 &&
+        pt[0].isFinite &&
+        pt[1].isFinite &&
+        pt[0] >= -180.0 &&
+        pt[0] <= 180.0 &&
+        pt[1] >= -90.0 &&
+        pt[1] <= 90.0;
+
+    if (multiRouteNodes && valid.length > 1) {
+      for (final MapRouteEntry entry in valid) {
+        final List<double> first = entry.points.first;
+        if (isValidPt(first)) {
+          features.add(<String, dynamic>{
+            'type': 'Feature',
+            'properties': <String, dynamic>{'kind': 'node', 'id': entry.id},
+            'geometry': <String, dynamic>{
+              'type': 'Point',
+              'coordinates': <double>[first[0], first[1]],
+            },
+          });
+        }
+        if (entry.points.length >= 2) {
+          final List<double> last = entry.points.last;
+          if (isValidPt(last)) {
+            features.add(<String, dynamic>{
+              'type': 'Feature',
+              'properties': <String, dynamic>{'kind': 'node', 'id': entry.id},
+              'geometry': <String, dynamic>{
+                'type': 'Point',
+                'coordinates': <double>[last[0], last[1]],
+              },
+            });
+          }
+        }
+      }
+    }
+
+    final MapRouteEntry primary = valid.first;
+    if (includeStart && isValidPt(primary.points.first)) {
+      final List<double> s = primary.points.first;
+      features.add(<String, dynamic>{
+        'type': 'Feature',
+        'properties': <String, dynamic>{'kind': 'start', 'id': primary.id},
+        'geometry': <String, dynamic>{
+          'type': 'Point',
+          'coordinates': <double>[s[0], s[1]],
+        },
+      });
+    }
+    if (includeEnd && primary.points.length >= 2 && isValidPt(primary.points.last)) {
+      final List<double> e = primary.points.last;
+      features.add(<String, dynamic>{
+        'type': 'Feature',
+        'properties': <String, dynamic>{'kind': 'end', 'id': primary.id},
+        'geometry': <String, dynamic>{
+          'type': 'Point',
+          'coordinates': <double>[e[0], e[1]],
+        },
+      });
+    }
+
+    return <String, dynamic>{
+      'type': 'FeatureCollection',
+      'features': features,
+    };
+  }
+
+  /// Menghitung bounding box geografis [minLat, maxLat, minLon, maxLon] dari sekumpulan rute
+  static ({double minLat, double maxLat, double minLon, double maxLon})?
+      computeGeographicBounds(Iterable<List<List<double>>> routes) {
+    double minLat = 90.0;
+    double maxLat = -90.0;
+    double minLon = 180.0;
+    double maxLon = -180.0;
+    bool found = false;
+
+    for (final List<List<double>> route in routes) {
+      for (final List<double> pt in route) {
+        if (pt.length < 2) continue;
+        final double lon = pt[0];
+        final double lat = pt[1];
+        if (!lon.isFinite ||
+            !lat.isFinite ||
+            lon < -180.0 ||
+            lon > 180.0 ||
+            lat < -90.0 ||
+            lat > 90.0) {
+          continue;
+        }
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+        found = true;
+      }
+    }
+
+    if (!found) return null;
+    // Pastikan bounds tidak degenerate (0 area) saat hanya ada 1 titik / rute sangat pendek
+    if ((maxLat - minLat).abs() < 0.0005) {
+      minLat -= 0.0005;
+      maxLat += 0.0005;
+    }
+    if ((maxLon - minLon).abs() < 0.0005) {
+      minLon -= 0.0005;
+      maxLon += 0.0005;
+    }
+    return (
+      minLat: minLat,
+      maxLat: maxLat,
+      minLon: minLon,
+      maxLon: maxLon,
+    );
   }
 
   static double computeStartSegmentAngleRad(List<Offset> screenPoints) {

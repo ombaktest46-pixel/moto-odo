@@ -1581,10 +1581,12 @@ class _GtaRouteOverlayPainter extends CustomPainter {
     final List<_ProjectedRoute> projectedRoutes = <_ProjectedRoute>[];
 
     for (final MapRouteEntry entry in ordered) {
+      final bool isSingleRoute = routeCount == 1;
       final List<List<double>> decimated =
           RouteGeometrySimplifier.decimateRouteForBudget(
         entry.points,
         maxPointsPerRoute: maxPtsPerRoute,
+        preserveRawPoints: isSingleRoute,
         cacheKey: entry.id,
       );
 
@@ -1609,7 +1611,7 @@ class _GtaRouteOverlayPainter extends CustomPainter {
 
     if (projectedRoutes.isEmpty) return;
 
-    // 1. Gambar semua garis rute neon pink (Outer Glow #FF1E90 0.35 lebar 12.0 + Core #FF52B4 1.0 lebar 5.0)
+    // 1. Gambar semua garis rute neon pink (Outer Glow #FF2A9D 0.35 + Core #FF66B8)
     for (final _ProjectedRoute pr in projectedRoutes) {
       final List<Offset> pts = pr.screenPoints;
       if (pts.length < 2) continue;
@@ -1619,15 +1621,16 @@ class _GtaRouteOverlayPainter extends CustomPainter {
           speedProfile.length == pts.length - 1) {
         _drawSpeedHeatmapPolyline(canvas, pts);
       } else {
-        final List<Offset> simplified =
-            RouteGeometrySimplifier.simplifyScreenPoints(
-          pts,
-          epsilonPx: pr.isSelected ? 0.9 : 1.5,
-        );
+        final List<Offset> simplified = projectedRoutes.length == 1
+            ? pts
+            : RouteGeometrySimplifier.simplifyScreenPoints(
+                pts,
+                epsilonPx: pr.isSelected ? 0.5 : 1.0,
+              );
         Map2DMarkers.drawPinkRoutePolyline(
           canvas,
           simplified,
-          coreWidth: miniMap ? 3.4 : (pr.isSelected ? 5.0 : 3.0),
+          coreWidth: miniMap ? 3.4 : (pr.isSelected ? 4.5 : 3.0),
           selected: pr.isSelected,
           miniMap: miniMap,
         );

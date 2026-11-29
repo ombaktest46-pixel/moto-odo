@@ -4,10 +4,10 @@ import '../core/asset_registry.dart';
 import '../core/dark_map_engine.dart';
 import '../core/formatters.dart';
 import '../theme/app_theme.dart';
+import '../widgets/gta_maplibre_view.dart';
 import '../widgets/odo_empty_state.dart';
 import '../widgets/odo_illustration_header.dart';
 import '../widgets/odo_svg_icon.dart';
-import '../widgets/route_canvas.dart';
 import '../widgets/trip_route_thumbnail.dart';
 import 'sheets/full_map_sheet.dart';
 import 'sheets/trip_detail_sheet.dart';
@@ -305,11 +305,7 @@ class _HistoryTabState extends State<HistoryTab> {
         routeEntries.add(
           MapRouteEntry(
             id: trip.id,
-            points: RouteGeometrySimplifier.simplifyRoute(
-              trip.route,
-              tolerance: 0.00015,
-              cacheKey: trip.id,
-            ),
+            points: trip.route,
             selected: focusedTrip == null || focusedTrip.id == trip.id,
             distanceMeters: trip.distanceMeters,
             title: trip.title,
@@ -567,17 +563,14 @@ class _HistoryTabState extends State<HistoryTab> {
                 ),
               )
             else
-              RouteCanvas(
+              GtaMapLibreHistoryMap(
                 points: focusedTrip != null
                     ? focusedTrip.route
                     : const <List<double>>[],
                 multiRoutes: focusedTrip == null ? routeEntries : null,
                 selectedRouteId: focusedTrip?.id,
                 onShowAllRoutes: () => setState(() => _selectedTripId = null),
-                height: 214.0,
-                interactive: true,
-                fitPaddingPx: focusedTrip != null ? 40.0 : 36.0,
-                fitPaddingFraction: focusedTrip != null ? 0.18 : 0.20,
+                height: 224.0,
                 emptyTitle: 'Rute tidak tersedia',
                 emptySubtitle:
                     'Belum ada koordinat GPS pada filter perjalanan ini.',

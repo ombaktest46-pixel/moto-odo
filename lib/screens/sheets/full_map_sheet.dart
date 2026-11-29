@@ -4,8 +4,8 @@ import '../../core/asset_registry.dart';
 import '../../core/dark_map_engine.dart';
 import '../../core/formatters.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/gta_maplibre_view.dart';
 import '../../widgets/odo_svg_icon.dart';
-import '../../widgets/route_canvas.dart';
 
 Future<void> showFullMapSheet(
   BuildContext context, {
@@ -67,6 +67,15 @@ class FullMapSheet extends StatelessWidget {
 
         final double displaySpeed =
             miles ? state.speedKmh * 0.621371 : state.speedKmh;
+        final bool isLiveNavigation =
+            followLive && (multiRoutes == null || multiRoutes!.isEmpty);
+        final String navDistanceBadge = OdoFormatters.formatDistance(
+          state.isRunning && state.activeDistanceMeters > 0.0
+              ? state.activeDistanceMeters
+              : state.totalMeters,
+          miles: miles,
+          decimals: 2,
+        );
 
         return SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.94,
@@ -152,15 +161,23 @@ class FullMapSheet extends StatelessWidget {
                   child: LayoutBuilder(
                     builder:
                         (BuildContext context, BoxConstraints constraints) {
-                      return RouteCanvas(
+                      if (isLiveNavigation) {
+                        return GtaMapLibre3DNavigationMap(
+                          routePoints: route,
+                          distanceBadgeText: navDistanceBadge,
+                          speedKmh: state.speedKmh,
+                          gpsHeadingDeg: state.headingDeg,
+                          liveLon: state.lastLon,
+                          liveLat: state.lastLat,
+                          isGpsRunning: state.isRunning,
+                          height: constraints.maxHeight,
+                        );
+                      }
+                      return GtaMapLibreHistoryMap(
                         points: route,
                         multiRoutes: multiRoutes,
                         height: constraints.maxHeight,
-                        interactive: true,
-                        showPreviewWhenEmpty: true,
                         initialDarkMode: initialMode,
-                        followLatestPoint: followLive || state.isRunning,
-                        headingDeg: state.isRunning ? state.headingDeg : null,
                         fallbackCenterLon: state.lastLon,
                         fallbackCenterLat: state.lastLat,
                         borderRadius: AppRadius.panelBorder,

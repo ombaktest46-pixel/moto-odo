@@ -353,7 +353,7 @@ class _SparklineCard extends StatelessWidget {
               id: trip.id,
               points: RouteGeometrySimplifier.simplifyRoute(
                 trip.route,
-                tolerance: 0.00015,
+                tolerance: 0.000015,
                 cacheKey: trip.id,
               ),
               selected: true,

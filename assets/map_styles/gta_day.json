@@ -12,6 +12,13 @@
         "type": "FeatureCollection",
         "features": []
       }
+    },
+    "route-endpoints": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
     }
   },
   "layers": [
@@ -36,6 +43,7 @@
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "landuse",
+      "filter": ["in", ["get", "class"], ["literal", ["park", "grass", "wood", "forest", "cemetery", "pitch", "recreation_ground"]]],
       "paint": {
         "fill-color": "#5E7A5E"
       }
@@ -54,13 +62,23 @@
       "type": "line",
       "source": "openmaptiles",
       "source-layer": "transportation",
+      "filter": ["!=", ["get", "class"], "ferry"],
       "layout": {
         "line-cap": "round",
         "line-join": "round"
       },
       "paint": {
         "line-color": "#9EA3AE",
-        "line-width": 5.5
+        "line-width": [
+          "interpolate",
+          ["exponential", 1.5],
+          ["zoom"],
+          10, 1.8,
+          13, 3.8,
+          15, 7.5,
+          17, 16.5,
+          18, 22.0
+        ]
       }
     },
     {
@@ -68,13 +86,23 @@
       "type": "line",
       "source": "openmaptiles",
       "source-layer": "transportation",
+      "filter": ["!=", ["get", "class"], "ferry"],
       "layout": {
         "line-cap": "round",
         "line-join": "round"
       },
       "paint": {
         "line-color": "#D6D8DE",
-        "line-width": 4.0
+        "line-width": [
+          "interpolate",
+          ["exponential", 1.5],
+          ["zoom"],
+          10, 1.0,
+          13, 2.6,
+          15, 5.6,
+          17, 13.5,
+          18, 18.5
+        ]
       }
     },
     {
@@ -82,6 +110,7 @@
       "type": "fill-extrusion",
       "source": "openmaptiles",
       "source-layer": "building",
+      "minzoom": 13,
       "paint": {
         "fill-extrusion-color": "#8B92A4",
         "fill-extrusion-height": ["coalesce", ["get", "render_height"], 10],
@@ -115,6 +144,53 @@
       "paint": {
         "line-color": "#FF66B8",
         "line-width": 4.5
+      }
+    },
+    {
+      "id": "route-multi-node",
+      "type": "circle",
+      "source": "route-endpoints",
+      "filter": ["==", ["get", "kind"], "node"],
+      "paint": {
+        "circle-color": "#FF85C8",
+        "circle-radius": 3.0,
+        "circle-stroke-color": "#FFFFFF",
+        "circle-stroke-width": 0.9
+      }
+    },
+    {
+      "id": "route-start-marker",
+      "type": "circle",
+      "source": "route-endpoints",
+      "filter": ["==", ["get", "kind"], "start"],
+      "paint": {
+        "circle-color": "#111318",
+        "circle-radius": 6.5,
+        "circle-stroke-color": "#FFFFFF",
+        "circle-stroke-width": 2.0
+      }
+    },
+    {
+      "id": "route-end-halo",
+      "type": "circle",
+      "source": "route-endpoints",
+      "filter": ["==", ["get", "kind"], "end"],
+      "paint": {
+        "circle-color": "#FF2A9D",
+        "circle-opacity": 0.35,
+        "circle-radius": 10.5
+      }
+    },
+    {
+      "id": "route-end-marker",
+      "type": "circle",
+      "source": "route-endpoints",
+      "filter": ["==", ["get", "kind"], "end"],
+      "paint": {
+        "circle-color": "#FF4DB2",
+        "circle-radius": 5.5,
+        "circle-stroke-color": "#111318",
+        "circle-stroke-width": 2.0
       }
     }
   ]

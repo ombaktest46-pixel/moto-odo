@@ -6,6 +6,7 @@ import 'package:moto_odo/core/app_state.dart';
 import 'package:moto_odo/core/asset_registry.dart';
 import 'package:moto_odo/core/dark_map_engine.dart';
 import 'package:moto_odo/core/formatters.dart';
+import 'package:moto_odo/core/hybrid_heading_controller.dart';
 import 'package:moto_odo/screens/dashboard_tab.dart';
 import 'package:moto_odo/screens/history_tab.dart';
 import 'package:moto_odo/theme/app_theme.dart';
@@ -18,6 +19,7 @@ import 'package:moto_odo/widgets/animations/speed_gauge_anim.dart';
 import 'package:moto_odo/widgets/animations/splash_logo_sequence.dart';
 import 'package:moto_odo/widgets/animations/splash_reveal.dart';
 import 'package:moto_odo/widgets/animations/tracking_indicator.dart';
+import 'package:moto_odo/widgets/gta_maplibre_view.dart';
 import 'package:moto_odo/widgets/moto_odo_gta_widget_card.dart';
 import 'package:moto_odo/widgets/odo_bottom_nav.dart';
 import 'package:moto_odo/widgets/odo_illustration_header.dart';
@@ -367,7 +369,8 @@ void main() {
         AppColors.danger, // 5% tersisa -> Merah
       );
 
-      // Verifikasi simplifyRoute (Douglas-Peucker tolerance = 0.00015) memangkas >75% titik kolinear/rapat
+      // Verifikasi simplifyRoute ultra-halus (tolerance = 0.000015 ~1.5m) memangkas titik lurus
+      // namun menjaga tikungan presisi & di-memoize di memori
       final List<List<double>> denseRoute = List<List<double>>.generate(
         200,
         (int i) {
@@ -379,7 +382,7 @@ void main() {
       final List<List<double>> simplified =
           RouteGeometrySimplifier.simplifyRoute(
         denseRoute,
-        tolerance: 0.00015,
+        tolerance: 0.000015,
         cacheKey: 'test_dense_route',
       );
       expect(simplified.length, lessThan(denseRoute.length ~/ 4));
@@ -388,12 +391,77 @@ void main() {
           simplified,
           RouteGeometrySimplifier.simplifyRoute(
             denseRoute,
-            tolerance: 0.00015,
+            tolerance: 0.000015,
             cacheKey: 'test_dense_route',
           ),
         ),
         isTrue,
       );
+
+      // Verifikasi setiap trip dipisah menjadi Feature LineString tersendiri di GeoJSON FeatureCollection
+      // dan trip tunggal mempertahankan 100% titik GPS asli
+      final Map<String, dynamic> singleFc =
+          RouteGeometrySimplifier.buildGeoJsonFeatureCollection(
+        <MapRouteEntry>[
+          MapRouteEntry(id: 'single', points: denseRoute, selected: true),
+        ],
+      );
+      final List<dynamic> singleFeatures = singleFc['features'] as List<dynamic>;
+      expect(singleFeatures.length, 1);
+      expect(
+        ((singleFeatures.first as Map<String, dynamic>)['geometry']
+            as Map<String, dynamic>)['type'],
+        'LineString',
+      );
+      expect(
+        (((singleFeatures.first as Map<String, dynamic>)['geometry']
+                as Map<String, dynamic>)['coordinates'] as List<dynamic>)
+            .length,
+        denseRoute.length,
+      );
+
+      final Map<String, dynamic> multiFc =
+          RouteGeometrySimplifier.buildGeoJsonFeatureCollection(
+        const <MapRouteEntry>[
+          MapRouteEntry(
+            id: 'trip_a',
+            points: <List<double>>[
+              <double>[106.80, -6.20],
+              <double>[106.81, -6.19],
+            ],
+          ),
+          MapRouteEntry(
+            id: 'trip_b',
+            points: <List<double>>[
+              <double>[106.85, -6.15],
+              <double>[106.86, -6.14],
+            ],
+          ),
+        ],
+      );
+      expect((multiFc['features'] as List<dynamic>).length, 2);
+
+      // Verifikasi HybridHeadingController: Kompas (< 5 km/h) dengan shortest-angle lerp (0.25)
+      // dan GPS Course (>= 5 km/h)
+      expect(
+        HybridHeadingController.shortestAngleLerp(355.0, 5.0, factor: 0.25),
+        closeTo(357.5, 1e-4),
+      );
+      final HybridHeadingController heading = HybridHeadingController(
+        initialBearingDeg: 0.0,
+        autoStart: false,
+      );
+      // Diam (0 km/h): putar HP ke kanan (90°), lalu berbalik ke belakang (180°)
+      heading.onCompassReading(90.0);
+      expect(heading.smoothBearing, closeTo(90.0, 1e-4));
+      heading.onCompassReading(180.0);
+      expect(heading.smoothBearing, closeTo(112.5, 1e-4)); // 90 + (180-90)*0.25
+      expect(heading.shouldUpdateCamera(90.0), isTrue);
+
+      // Berkendara >= 5 km/h: beralih ke GPS heading
+      heading.updateTelemetry(speedKmh: 28.0, gpsHeadingDeg: 270.0);
+      expect(heading.isUsingGpsCourse, isTrue);
+      heading.dispose();
     });
 
     testWidgets('RouteCanvas renders Night / Day / Rute Offline modes and Semua Rute button', (
@@ -530,7 +598,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(MotoOdoGtaWidgetCard), findsOneWidget);
-      expect(find.byType(GtaAngledNavigationMinimap), findsOneWidget);
+      expect(find.byType(GtaMapLibre3DNavigationMap), findsOneWidget);
+      expect(find.byType(RotatingNorthCompassBadge), findsOneWidget);
       expect(find.text('GPS ON • Merekam'), findsOneWidget);
       expect(find.text('Pasang Widget'), findsOneWidget);
       expect(find.textContaining('Trip A'), findsWidgets);
@@ -562,6 +631,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.byType(GtaMapLibreHistoryMap), findsOneWidget);
       expect(
         find.textContaining('tersimpan terpisah dan tidak berkurang'),
         findsOneWidget,

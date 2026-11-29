@@ -272,70 +272,91 @@ class TelemetryService : Service(), SensorEventListener {
     }
 
     private fun accept(location: Location) {
+        // Filter akurasi GPS: abaikan titik dengan accuracy > 25.0 meter atau fix basi (> 5 detik)
         if (!location.hasAccuracy() ||
-            location.accuracy > 25 ||
+            location.accuracy > 25.0f ||
             SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos > 5_000_000_000L
         ) {
             return
         }
         val old = previous
         if (old != null && location.elapsedRealtimeNanos <= old.elapsedRealtimeNanos) return
-        accuracy = location.accuracy.toDouble()
-        lastFix = SystemClock.elapsedRealtime()
-        if (location.hasBearing()) {
-            heading = location.bearing.toDouble()
-        }
+
         val lon = location.longitude
         val lat = location.latitude
-        if (lon.isFinite() && lat.isFinite()) {
-            val hadFirstPoint = route.length() > 0
-            if (!hadFirstPoint) {
-                route.put(JSONArray(listOf(lon, lat)))
-            }
-            prefs.edit()
-                .putFloat("lastLon", lon.toFloat())
-                .putFloat("lastLat", lat.toFloat())
-                .putString("activeRoute", route.toString())
-                .apply()
-            sink?.success(
-                mapOf(
-                    "lastLon" to lon,
-                    "lastLat" to lat,
-                    "activeRoute" to route.toString()
-                )
-            )
-            if (!hadFirstPoint) {
-                maybeRefreshWidgets(force = true)
-            }
+        if (!lon.isFinite() || !lat.isFinite() || lon !in -180.0..180.0 || lat !in -90.0..90.0) {
+            return
         }
+
+        val dt = if (old == null) 0.0 else (location.elapsedRealtimeNanos - old.elapsedRealtimeNanos) / 1e9
+        val meters = old?.distanceTo(location)?.toDouble() ?: 0.0
+        val maxSpeedMps = 50.0 // 180 km/h
+
+        // Filter lonjakan posisi tidak wajar (> 180 km/h) agar garis rute tidak melompat keluar jalan
+        if (old != null && dt > 0.0 && dt <= 10.0 && (meters / dt) > maxSpeedMps) {
+            return
+        }
+
+        val raw = if (location.hasSpeed()) {
+            location.speed.toDouble()
+        } else if (dt > 0.0) {
+            meters / dt
+        } else {
+            0.0
+        }
+        if (!raw.isFinite() || raw > maxSpeedMps) {
+            return
+        }
+
+        accuracy = location.accuracy.toDouble()
+        lastFix = SystemClock.elapsedRealtime()
+        if (location.hasBearing() && raw >= 1.39) {
+            // Update GPS heading hanya saat bergerak (>= 5 km/h); saat diam/pelan gunakan kompas
+            heading = location.bearing.toDouble()
+        }
+
+        val hadFirstPoint = route.length() > 0
+        if (!hadFirstPoint) {
+            route.put(JSONArray(listOf(lon, lat)))
+        }
+        prefs.edit()
+            .putFloat("lastLon", lon.toFloat())
+            .putFloat("lastLat", lat.toFloat())
+            .putString("activeRoute", route.toString())
+            .apply()
+        sink?.success(
+            mapOf(
+                "lastLon" to lon,
+                "lastLat" to lat,
+                "heading" to heading,
+                "activeRoute" to route.toString()
+            )
+        )
+        if (!hadFirstPoint) {
+            maybeRefreshWidgets(force = true)
+        }
+
         if (paused) {
             speed = 0.0
             previous = location
             return
         }
-        val dt = if (old == null) 0.0 else (location.elapsedRealtimeNanos - old.elapsedRealtimeNanos) / 1e9
-        val meters = old?.distanceTo(location)?.toDouble() ?: 0.0
-        val raw = if (location.hasSpeed()) {
-            location.speed.toDouble()
-        } else if (dt > 0) {
-            meters / dt
-        } else {
-            0.0
-        }
+
         val moving = raw > 0.8 &&
-            (Build.VERSION.SDK_INT < 26 || !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond < 3)
-        speed = if (moving && raw < 100) raw * 3.6 else 0.0
-        if (moving && dt in 0.1..5.0 && meters < 100 * dt) {
+            (Build.VERSION.SDK_INT < 26 || !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond < 3.0f)
+        speed = if (moving && raw <= maxSpeedMps) raw * 3.6 else 0.0
+        if (moving && dt in 0.1..5.0 && meters <= maxSpeedMps * dt) {
             val delta = min(meters, raw * dt + location.accuracy)
             distance += delta
             val editor = prefs.edit()
             listOf("total", "tripA", "tripB").forEach {
                 editor.putFloat(it, prefs.getFloat(it, 0f) + delta.toFloat())
             }
-            route.put(JSONArray(listOf(location.longitude, location.latitude)))
+            // Rekam seluruh titik GPS asli yang akurat agar lekukan tikungan tajam tetap mulus mengikuti aspal jalan
+            route.put(JSONArray(listOf(lon, lat)))
             editor.putString("activeRoute", route.toString())
-                .putFloat("lastLon", location.longitude.toFloat())
-                .putFloat("lastLat", location.latitude.toFloat())
+                .putFloat("lastLon", lon.toFloat())
+                .putFloat("lastLat", lat.toFloat())
                 .putLong("activeStart", started)
                 .putBoolean("activePaused", false)
                 .putFloat("activeDistance", distance.toFloat())
@@ -344,8 +365,9 @@ class TelemetryService : Service(), SensorEventListener {
             sink?.success(
                 mapOf(
                     "activeRoute" to route.toString(),
-                    "lastLon" to location.longitude,
-                    "lastLat" to location.latitude
+                    "lastLon" to lon,
+                    "lastLat" to lat,
+                    "heading" to heading
                 )
             )
             maybeRefreshWidgets()
