@@ -2,14 +2,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/asset_registry.dart';
-import '../../core/dark_map_engine.dart';
 import '../../core/formatters.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/animations/odo_lottie_pulse.dart';
 import '../../widgets/animations/speed_gauge_anim.dart';
+import '../../widgets/gta_maplibre_view.dart';
 import '../../widgets/odo_empty_state.dart';
 import '../../widgets/odo_svg_icon.dart';
-import '../../widgets/route_canvas.dart';
 import 'full_map_sheet.dart';
 
 Future<void> showCockpitSheet(BuildContext context, AppState state) {
@@ -276,23 +275,29 @@ class _CockpitSheetState extends State<CockpitSheet> {
                         if (_showDarkMapHud) ...<Widget>[
                           Stack(
                             children: <Widget>[
-                              RouteCanvas(
-                                points: state.isRunning &&
-                                        state.activeRoute.isNotEmpty
+                              GtaMapLibre3DNavigationMap(
+                                routePoints: state.isRunning
                                     ? state.activeRoute
                                     : state.latestSparklineRoute,
+                                distanceBadgeText: OdoFormatters.formatDistance(
+                                  state.isRunning
+                                      ? state.activeDistanceMeters
+                                      : (state.lastCompletedAutoTrackSession
+                                              ?.distanceMeters ??
+                                          0.0),
+                                  miles: miles,
+                                  decimals: 2,
+                                ),
+                                speedKmh: state.speedKmh,
+                                gpsHeadingDeg: state.headingDeg,
+                                liveLon: state.lastLon,
+                                liveLat: state.lastLat,
+                                isGpsRunning: state.isRunning,
                                 height: 244.0,
-                                interactive: true,
-                                showPreviewWhenEmpty: true,
-                                followLatestPoint: state.isRunning,
-                                headingDeg: state.headingDeg,
-                                fallbackCenterLon: state.lastLon,
-                                fallbackCenterLat: state.lastLat,
-                                initialDarkMode: DarkMapMode.minimalistDark,
-                                onExpandFullMap: () => showFullMapSheet(
+                                onTap: () => showFullMapSheet(
                                   context,
                                   state: state,
-                                  title: 'Live Cockpit • Peta Gelap',
+                                  title: 'Live Cockpit • Peta 3D',
                                   followLive: true,
                                 ),
                               ),

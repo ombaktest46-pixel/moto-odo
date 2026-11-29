@@ -43,7 +43,7 @@
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "landuse",
-      "filter": ["in", ["get", "class"], ["literal", ["park", "grass", "wood", "forest", "cemetery", "pitch", "recreation_ground"]]],
+      "filter": ["match", ["get", "class"], ["park", "grass", "wood", "forest", "cemetery", "pitch", "recreation_ground"], true, false],
       "paint": {
         "fill-color": "#5E7A5E"
       }
@@ -111,6 +111,7 @@
       "source": "openmaptiles",
       "source-layer": "building",
       "minzoom": 13,
+      "filter": ["!=", ["get", "hide_3d"], true],
       "paint": {
         "fill-extrusion-color": "#8B92A4",
         "fill-extrusion-height": ["coalesce", ["get", "render_height"], 10],
