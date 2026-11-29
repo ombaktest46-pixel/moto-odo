@@ -396,13 +396,13 @@ class _GtaMapLibre3DNavigationMapState
               ),
 
             // Overlay Marker Posisi Motor (Bawah-Tengah): Lingkaran hitam (#111318) berisi panah putih (▲) lurus ke atas
-            if (_isFollowing)
-              const Align(
-                alignment: Alignment(0.0, 0.50),
-                child: IgnorePointer(
-                  child: _MotorcycleUpArrowOverlay(),
-                ),
+            const Align(
+              alignment: Alignment(0.0, 0.50),
+              child: IgnorePointer(
+                key: ValueKey<String>('navigation_arrow'),
+                child: _MotorcycleUpArrowOverlay(),
               ),
+            ),
 
             // Pojok Kiri Atas: Teks jarak trip aktif / terakhir dengan shadow hitam tipis
             if (widget.distanceBadgeText.isNotEmpty)

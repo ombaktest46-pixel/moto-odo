@@ -8,20 +8,7 @@ import 'gta_maplibre_view.dart';
 import 'odo_svg_icon.dart';
 import 'odo_wordmark.dart';
 
-/// Kartu Widget 4×2 (rasio target 2:1) reusable di bagian paling bawah Dashboard.
-/// - KIRI (50% = area 2×2):
-///   1. Header Brand: Ikon gunung kecil + teks MOTO ODO.
-///   2. Angka Odometer Utama (mis. 514,9 km) + sub-teks Trip A • 262,9 km (atau jarak trip aktif saat tracking ON).
-///   3. 3 Ikon Status Perawatan (1 Baris): Oli | Rem | Servis.
-///   4. Toggle Auto Tracking (sinkron 100% dengan pengaturan Auto Tracking di Dashboard atas & Home Screen Widget).
-///   5. Tombol Interaktif GPS ON / OFF (sinkron 100% dengan Dashboard & Home Screen Widget):
-///      - Saat GPS/lokasi aktif (ON): Warna tombol & indikator MERAH (#DC2626 / #EF4444), teks "GPS ON • Merekam".
-///      - Saat OFF: Background gelap #232834, border tipis, titik abu-abu, teks "GPS OFF".
-///   6. Tombol "+ Pasang Widget" (hanya muncul di kartu preview Dashboard bawah untuk memicu requestPinWidget).
-/// - KANAN (50% = area 2×2): Peta Always-On 3D MapLibre GL GTA VI (tilt: 60°):
-///   - Satu-satunya instance MapLibreMap di Dashboard (mini-map atas memakai CustomPainter ringan agar 60 FPS).
-///   - Skala zoom mengikuti rute bermakna terbaru (>= 100m, tidak pernah nyangkut zoom 0,01 km / terpotong).
-///   - Berputar real-time mengikuti HybridHeadingController (Kompas saat diam / < 5 km/h, GPS Course saat >= 5 km/h).
+/// Preview widget home 4×2 dengan status Auto Track dan rute GPS.
 class MotoOdoGtaWidgetCard extends StatelessWidget {
   const MotoOdoGtaWidgetCard({
     super.key,
@@ -33,10 +20,6 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
   final AppState state;
   final VoidCallback? onTapLeft;
   final VoidCallback? onTapRight;
-
-  /// Warna merah tegas untuk tombol & indikator saat GPS/lokasi aktif (ON)
-  static const Color gpsActiveRedFill = Color(0xFFDC2626);
-  static const Color gpsActiveRedBorder = Color(0xFFEF4444);
 
   /// Warna status perawatan sesuai aturan rasio sisa km:
   /// remainingKm = intervalKm - (totalKm - lastServiceKm)
@@ -110,16 +93,12 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
 
     return (
       route: const <List<double>>[],
-      distanceMeters: state.totalMeters,
+      distanceMeters: 0.0,
     );
   }
 
   Future<void> _handleToggleAutoTracking() async {
     await state.toggleAutoTracking(!state.settings.autoTracking);
-  }
-
-  Future<void> _handleToggleGps() async {
-    await state.toggleGpsTracking();
   }
 
   Future<void> _handlePinWidget(BuildContext context) async {
@@ -156,7 +135,10 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
     );
 
     final bool autoTrackingOn = state.settings.autoTracking;
-    final bool gpsOn = state.isRunning;
+    final bool gpsWarning = autoTrackingOn && !state.gpsAvailable;
+    final Color indicator = gpsWarning
+        ? AppColors.danger
+        : autoTrackingOn ? AppColors.active : AppColors.muted;
 
     final double subDistanceMeters =
         (state.isRunning && state.activeDistanceMeters > 0.0)
@@ -207,7 +189,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 // SISI KIRI (50% = Area 2×2):
-                // Brand + Odometer + Trip A + 3 Ikon + Auto Tracking Toggle + GPS ON/OFF (Merah saat ON) + Pasang Widget
+                // Brand + Odometer + Trip A + 3 Ikon + Auto Track + Pasang Widget
                 Expanded(
                   flex: 1,
                   child: Padding(
@@ -355,8 +337,9 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                             key: const ValueKey<String>(
                               'widget_4x2_auto_tracking_btn',
                             ),
-                            color: autoTrackingOn
-                                ? const Color(0xFF19332D)
+                            color: gpsWarning
+                                ? const Color(0xFF402127)
+                                : autoTrackingOn ? const Color(0xFF19332D)
                                 : const Color(0xFF1A2029),
                             borderRadius: AppRadius.pillBorder,
                             child: InkWell(
@@ -371,7 +354,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                   border: Border.all(
                                     color: autoTrackingOn
                                         ? AppColors.alpha(
-                                            AppColors.active,
+                                            indicator,
                                             0.45,
                                           )
                                         : const Color(0x26F1F5F4),
@@ -385,15 +368,13 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                       height: 6.5,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
-                                        color: autoTrackingOn
-                                            ? AppColors.active
-                                            : AppColors.muted,
+                                        color: indicator,
                                       ),
                                     ),
                                     const SizedBox(width: 6.0),
                                     Expanded(
                                       child: Text(
-                                        'Auto Tracking',
+                                        'Auto Track',
                                         style:
                                             AppTypography.labelSmall.copyWith(
                                           color: AppColors.text,
@@ -407,86 +388,9 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                     Text(
                                       autoTrackingOn ? 'ON' : 'OFF',
                                       style: AppTypography.labelSmall.copyWith(
-                                        color: autoTrackingOn
-                                            ? AppColors.active
-                                            : AppColors.muted,
+                                        color: indicator,
                                         fontWeight: FontWeight.w800,
                                         fontSize: 9.5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 5.0),
-
-                        // Tombol Toggle Kapsul GPS ON / OFF — MERAH (#DC2626 / #EF4444) saat GPS/lokasi aktif!
-                        SizedBox(
-                          width: double.infinity,
-                          height: 29.0,
-                          child: Material(
-                            key: const ValueKey<String>(
-                              'widget_4x2_gps_toggle_btn',
-                            ),
-                            color: gpsOn
-                                ? gpsActiveRedFill
-                                : const Color(0xFF232834),
-                            borderRadius: AppRadius.pillBorder,
-                            child: InkWell(
-                              onTap: _handleToggleGps,
-                              borderRadius: AppRadius.pillBorder,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10.0,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: AppRadius.pillBorder,
-                                  border: Border.all(
-                                    color: gpsOn
-                                        ? gpsActiveRedBorder
-                                        : const Color(0x2EF1F5F4),
-                                    width: 1.0,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: <Widget>[
-                                    Container(
-                                      width: 7.5,
-                                      height: 7.5,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: gpsOn
-                                            ? Colors.white
-                                            : AppColors.muted,
-                                        border: gpsOn
-                                            ? Border.all(
-                                                color: const Color(0xFFFCA5A5),
-                                                width: 1.2,
-                                              )
-                                            : null,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6.0),
-                                    Flexible(
-                                      child: Text(
-                                        gpsOn
-                                            ? (state.isPaused
-                                                ? 'GPS ON • Jeda'
-                                                : 'GPS ON • Merekam')
-                                            : 'GPS OFF',
-                                        style:
-                                            AppTypography.labelSmall.copyWith(
-                                          color: gpsOn
-                                              ? Colors.white
-                                              : AppColors.secondary,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 10.2,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                   ],

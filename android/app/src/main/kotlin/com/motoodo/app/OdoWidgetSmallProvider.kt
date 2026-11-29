@@ -33,6 +33,9 @@ class OdoWidgetSmallProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
+            OdoWidgetUpdater.ACTION_TOGGLE_AUTO_TRACKING -> {
+                OdoWidgetUpdater.handleToggleAutoTracking(context, goAsync())
+            }
             OdoWidgetUpdater.ACTION_TOGGLE_TRACKING -> {
                 OdoWidgetUpdater.handleToggleTracking(context)
             }

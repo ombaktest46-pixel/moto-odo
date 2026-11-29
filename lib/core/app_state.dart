@@ -654,6 +654,9 @@ class AppState extends ChangeNotifier {
   double _avgSpeedKmh = 0.0;
   bool _isRunning = false;
   bool _isPaused = false;
+  bool _gpsAvailable = false;
+  bool get gpsAvailable => _gpsAvailable;
+
   bool _locationPermissionGranted = false;
   double? _lastLon;
   double? _lastLat;
@@ -930,7 +933,7 @@ class AppState extends ChangeNotifier {
     return id;
   }
 
-  Future<void> syncWidgetState() async {
+  Future<void> syncWidgetState({bool autoChanged = false}) async {
     final String maintJson = jsonEncode(
       primaryMaintenanceTiles
           .map((MaintenanceItem item) => item.toJson())
@@ -938,6 +941,7 @@ class AppState extends ChangeNotifier {
     );
     await _invokeNative('syncWidget', <String, dynamic>{
       'autoTracking': _settings.autoTracking,
+      'autoChanged': autoChanged,
       'useMiles': _settings.useMiles,
       'highContrast': _settings.highContrast,
       'bikeName': _settings.bikeName,
@@ -1000,8 +1004,7 @@ class AppState extends ChangeNotifier {
       case 'start_tracking':
         _selectedTab = 0;
         if (!_settings.autoTracking) {
-          _settings = _settings.copyWith(autoTracking: true);
-          unawaited(_persistSettings());
+          unawaited(toggleAutoTracking(true));
         }
         unawaited(startTracking());
         break;
@@ -1186,6 +1189,9 @@ class AppState extends ChangeNotifier {
     if (event.containsKey('paused')) {
       _isPaused = event['paused'] == true;
     }
+    if (event['gpsAvailable'] is bool) {
+      _gpsAvailable = event['gpsAvailable'] as bool;
+    }
     if (event['autoTracking'] is bool) {
       final bool nextAuto = event['autoTracking'] as bool;
       if (_settings.autoTracking != nextAuto) {
@@ -1291,6 +1297,9 @@ class AppState extends ChangeNotifier {
         if (lat.isFinite && lat >= -90.0 && lat <= 90.0) {
           _lastLat = lat;
         }
+      }
+      if (snap['gpsAvailable'] is bool) {
+        _gpsAvailable = snap['gpsAvailable'] as bool;
       }
       if (snap['running'] is bool) {
         _isRunning = snap['running'] as bool;
@@ -1411,10 +1420,11 @@ class AppState extends ChangeNotifier {
     _settings = _settings.copyWith(autoTracking: enabled);
     await _persistSettings();
     notifyListeners();
-    await syncWidgetState();
+    await syncWidgetState(autoChanged: true);
   }
 
   Future<void> updateSettings(AppSettingsData updated) async {
+    final bool autoChanged = updated.autoTracking != _settings.autoTracking;
     final bool screenChanged = updated.keepScreenOn != _settings.keepScreenOn;
     _settings = updated;
     await _persistSettings();
@@ -1423,7 +1433,7 @@ class AppState extends ChangeNotifier {
         'enabled': _settings.keepScreenOn,
       });
     }
-    await syncWidgetState();
+    await syncWidgetState(autoChanged: autoChanged);
     notifyListeners();
   }
 
@@ -1787,7 +1797,7 @@ class AppState extends ChangeNotifier {
         'enabled': _settings.keepScreenOn,
       });
       await refreshNativeSnapshot();
-      await syncWidgetState();
+      await syncWidgetState(autoChanged: true);
       return true;
     } catch (_) {
       return false;

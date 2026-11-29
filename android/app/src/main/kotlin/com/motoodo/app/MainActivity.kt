@@ -30,6 +30,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        OdoWidgetUpdater.observeGps(this)
         captureWidgetIntent(intent, dispatchToStream = false)
     }
 
@@ -145,7 +146,10 @@ class MainActivity : FlutterActivity() {
                     "syncWidget" -> {
                         val editor = prefs.edit()
                         call.argument<Boolean>("autoTracking")?.let {
-                            editor.putBoolean("autoTracking", it)
+                            if (!prefs.contains("autoTracking") || call.argument<Boolean>("autoChanged") == true) {
+                                editor.putBoolean("autoTracking", it)
+                                editor.remove("widgetChangedAutoTracking")
+                            }
                         }
                         call.argument<Boolean>("useMiles")?.let {
                             editor.putBoolean("useMiles", it)
@@ -209,6 +213,7 @@ class MainActivity : FlutterActivity() {
                         payload["history"] = prefs.getString("history", "[]") ?: "[]"
                         payload["activeRoute"] = prefs.getString("activeRoute", "[]") ?: "[]"
                         payload["running"] = isRunning
+                        payload["gpsAvailable"] = OdoWidgetUpdater.gpsAvailable(this)
                         payload["paused"] = isPaused
                         if (prefs.contains("lastLon") && prefs.contains("lastLat")) {
                             payload["lastLon"] = prefs.getFloat("lastLon", 106.82715f).toDouble()

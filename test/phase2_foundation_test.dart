@@ -528,6 +528,45 @@ void main() {
       expect(find.text('Rute Offline'), findsOneWidget);
     });
 
+    testWidgets('Auto Track and navigation arrow on the dashboard widget', (tester) async {
+      const channel = MethodChannel('com.motoodo.app/telemetry');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      bool gps = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'snapshot') return <String, dynamic>{'gpsAvailable': gps};
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final state = AppState();
+      await state.refreshNativeSnapshot();
+      await tester.pumpWidget(MaterialApp(home: Scaffold(
+        body: SizedBox(width: 360, child: MotoOdoGtaWidgetCard(state: state)),
+      )));
+      final button = find.byKey(const ValueKey<String>('widget_4x2_auto_tracking_btn'));
+      Color? fill() => tester.widget<Material>(button).color;
+      expect(fill(), const Color(0xFF402127));
+      gps = true;
+      await state.refreshNativeSnapshot();
+      await tester.pump();
+      expect(fill(), const Color(0xFF19332D));
+      await tester.tap(button);
+      await tester.pump();
+      expect(state.settings.autoTracking, isFalse);
+      expect(fill(), const Color(0xFF1A2029));
+      gps = false;
+      await state.refreshNativeSnapshot();
+      await tester.pump();
+      expect(fill(), const Color(0xFF1A2029));
+      final arrow = find.byKey(const ValueKey<String>('navigation_arrow'));
+      expect(arrow, findsOneWidget);
+      await tester.drag(find.byType(GtaMapLibre3DNavigationMap), const Offset(60, 0));
+      await tester.pump();
+      expect(find.text('Ikuti'), findsOneWidget);
+      expect(arrow, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+    });
+
     testWidgets('Dashboard bottom MotoOdoGtaWidgetCard (with Pasang Widget button & All-Trips map) and HistoryTab render without overflow', (
       WidgetTester tester,
     ) async {
@@ -623,16 +662,9 @@ void main() {
       expect(find.byType(GtaMapLibre3DNavigationMap), findsOneWidget);
       expect(find.byType(RotatingNorthCompassBadge), findsOneWidget);
       expect(find.text('4,54 km'), findsOneWidget);
-      expect(find.text('GPS ON • Merekam'), findsOneWidget);
+      expect(find.text('GPS OFF'), findsNothing);
+      expect(find.text('GPS ON • Merekam'), findsNothing);
       expect(find.text('Pasang Widget'), findsOneWidget);
-      expect(find.textContaining('Trip A'), findsWidgets);
-
-      // Verifikasi warna tombol GPS ON berubah menjadi MERAH (#DC2626) saat GPS aktif
-      final Material gpsMaterial = tester.widget<Material>(
-        find.byKey(const ValueKey<String>('widget_4x2_gps_toggle_btn')),
-      );
-      expect(gpsMaterial.color, MotoOdoGtaWidgetCard.gpsActiveRedFill);
-
       await tester.scrollUntilVisible(
         find.text('Pasang Widget'),
         150.0,
@@ -646,7 +678,6 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 250));
       expect(state.settings.autoTracking, isFalse);
-
       await tester.tap(find.text('Pasang Widget'));
       await tester.pump();
       expect(pinRequested, isTrue);

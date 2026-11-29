@@ -20,6 +20,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
+      - run: flutter test test/phase2_foundation_test.dart --plain-name "Auto Track and navigation arrow on the dashboard widget"
       - run: flutter build apk --release --split-per-abi
       - uses: actions/upload-artifact@v4
         with:

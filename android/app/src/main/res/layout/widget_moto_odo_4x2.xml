@@ -12,7 +12,7 @@
     android:paddingBottom="8dp"
     android:weightSum="100">
 
-    <!-- SISI KIRI (50% = Area 2x2): Logo + Odometer + Trip A + 3 Ikon Perawatan + Toggle Auto Tracking + Tombol GPS ON/OFF (Merah saat ON) -->
+    <!-- SISI KIRI (50% = Area 2x2): Logo + Odometer + Trip A + 3 Ikon Perawatan + Auto Track -->
     <LinearLayout
         android:id="@+id/widget_large_left_panel"
         android:layout_width="0dp"
@@ -217,7 +217,7 @@
             android:layout_height="22dp"
             android:layout_marginTop="4dp"
             android:background="@drawable/odo_widget_auto_pill_on"
-            android:contentDescription="Toggle Auto Tracking"
+            android:contentDescription="Toggle Auto Track"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="8dp"
@@ -258,40 +258,6 @@
                 android:textSize="8.5sp" />
         </LinearLayout>
 
-        <!-- Tombol Interaktif GPS ON / OFF (Merah #DC2626 saat GPS/lokasi aktif) -->
-        <LinearLayout
-            android:id="@+id/widget_large_gps_toggle"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/odo_widget_gps_pill_off"
-            android:contentDescription="@string/odo_widget_toggle_desc"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
-
-            <ImageView
-                android:id="@+id/widget_large_gps_dot"
-                android:layout_width="6.5dp"
-                android:layout_height="6.5dp"
-                android:contentDescription="@null"
-                android:src="@drawable/odo_widget_dot_muted" />
-
-            <TextView
-                android:id="@+id/widget_large_gps_label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:ellipsize="end"
-                android:fontFamily="@font/inter_bold"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="GPS OFF"
-                android:textColor="@color/odo_secondary"
-                android:textSize="9.5sp" />
-        </LinearLayout>
     </LinearLayout>
 
     <!-- SISI KANAN (50% = Area 2x2): Peta GTA VI 3D (Skala Rute Akurat, Tanpa Bug 0,01 km) -->

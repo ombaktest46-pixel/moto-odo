@@ -212,20 +212,19 @@ class _OdometerHeroCard extends StatelessWidget {
   final bool miles;
 
   String _gpsStatusLabel() {
+    if (!state.gpsAvailable) return 'GPS tidak tersedia';
     if (state.isRunning) {
       if (state.isPaused) return 'GPS Dijeda';
       if (state.accuracyMeters > 0) return 'GPS Terhubung';
       return 'Mencari Sinyal GPS';
     }
-    if (state.locationPermissionGranted) {
-      return 'GPS Terhubung';
-    }
-    return 'Ketuk untuk Mulai GPS';
+    return 'GPS siap';
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool gpsReady = state.isRunning || state.locationPermissionGranted;
+    final bool gpsReady = state.gpsAvailable;
+    final bool gpsWarning = state.settings.autoTracking && !gpsReady;
 
     return Container(
       constraints: const BoxConstraints(minHeight: AppLayout.heroRowMinHeight),
@@ -268,7 +267,7 @@ class _OdometerHeroCard extends StatelessWidget {
               OdoSvgIcon(
                 gpsReady ? AssetRegistry.trackGps : AssetRegistry.trackGpsOff,
                 size: 16.0,
-                color: gpsReady ? AppColors.active : AppColors.muted,
+                color: gpsWarning ? AppColors.danger : gpsReady ? AppColors.active : AppColors.muted,
               ),
               const SizedBox(width: 6.0),
               Expanded(
@@ -317,7 +316,7 @@ class _OdometerHeroCard extends StatelessWidget {
                     child: Text(
                       _gpsStatusLabel(),
                       style: AppTypography.labelSmall.copyWith(
-                        color: gpsReady ? AppColors.secondary : AppColors.muted,
+                        color: gpsWarning ? AppColors.danger : AppColors.secondary,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
