@@ -316,9 +316,29 @@ void main() {
           ],
         ],
         canvasSize: const Size(320, 200),
+        padding: 36.0,
+        paddingFraction: 0.20,
       );
       expect(multiVp.centerLon, closeTo(106.84, 0.01));
       expect(multiVp.centerLat, closeTo(-6.16, 0.01));
+
+      final DarkMapViewport closeUpVp = DarkMapViewport.fitMultiRoutes(
+        routes: const <List<List<double>>>[
+          <List<double>>[
+            <double>[106.80, -6.20],
+            <double>[106.82, -6.18],
+          ],
+          <List<double>>[
+            <double>[106.85, -6.15],
+            <double>[106.88, -6.12],
+          ],
+        ],
+        canvasSize: const Size(320, 200),
+        padding: 14.0,
+        zoomOffset: 1.75,
+        focusLatestOnCloseUp: true,
+      );
+      expect(closeUpVp.zoom, greaterThan(multiVp.zoom + 1.4));
 
       // Verifikasi warna maintenance berdasarkan remainingRatio (>30% hijau, 10-30% amber, <10% merah)
       const MaintenanceItem sampleOil = MaintenanceItem(
@@ -511,6 +531,7 @@ void main() {
       );
       expect(find.text('Semua Rute'), findsOneWidget);
       expect(find.text('Rute tidak tersedia'), findsOneWidget);
+      expect(find.textContaining('Maks '), findsWidgets);
 
       state.dispose();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

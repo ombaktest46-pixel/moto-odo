@@ -352,7 +352,8 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                   ),
                 ),
 
-                // SISI KANAN (50% = Area 2×2): Mini-Map Vector HD GTA VI yang Auto-Zoom Membungkus SEMUA Riwayat Perjalanan
+                // SISI KANAN (50% = Area 2×2): Mini-Map Vector HD GTA VI Close-Up Zoom (+1.75 level)
+                // Menampilkan jaringan garis rute neon pink & titik-titik riwayat secara besar, tegas, dan detail
                 Expanded(
                   flex: 1,
                   child: RouteCanvas(
@@ -361,8 +362,10 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                     height: targetHeight - 24.0,
                     interactive: false,
                     showPreviewWhenEmpty: true,
-                    fitPaddingFraction: 0.15,
-                    cameraTiltDeg: 38.0,
+                    fitPaddingPx: 14.0,
+                    zoomOffset: 1.75,
+                    focusLatestOnCloseUp: true,
+                    cameraTiltDeg: 40.0,
                     distanceBadgeText: distanceBadge,
                     distanceBadgeTopLeft: true,
                     fallbackCenterLon: state.lastLon,

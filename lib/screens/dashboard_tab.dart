@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../core/app_state.dart';
 import '../core/asset_registry.dart';
+import '../core/dark_map_engine.dart';
 import '../core/formatters.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animations/fuel_level_anim.dart';
@@ -18,7 +19,6 @@ import '../widgets/route_canvas.dart';
 import 'sheets/cockpit_sheet.dart';
 import 'sheets/fuel_sheet.dart';
 import 'sheets/maintenance_sheet.dart';
-import 'sheets/trip_detail_sheet.dart';
 
 class DashboardTab extends StatelessWidget {
   const DashboardTab({
@@ -340,18 +340,55 @@ class _SparklineCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final TripRecord? displayedTrip = state.latestTripWithValidRoute;
-    final String? statusBadge = state.isLatestRouteFromOlderTrip
-        ? 'Rute terakhir tersedia'
-        : null;
+    final bool miles = state.settings.useMiles;
+    final List<MapRouteEntry> allHistoryEntries = <MapRouteEntry>[];
+    double totalMeters = 0.0;
+
+    if (!state.isRunning) {
+      for (final TripRecord trip in state.trips) {
+        totalMeters += trip.distanceMeters;
+        if (trip.route.isNotEmpty) {
+          allHistoryEntries.add(
+            MapRouteEntry(
+              id: trip.id,
+              points: trip.route,
+              selected: true,
+              distanceMeters: trip.distanceMeters,
+              title: trip.title,
+            ),
+          );
+        }
+      }
+    }
+
+    final String? distanceBadge = state.isRunning
+        ? (state.activeDistanceMeters > 0
+            ? OdoFormatters.formatDistance(
+                state.activeDistanceMeters,
+                miles: miles,
+                decimals: 2,
+              )
+            : null)
+        : (allHistoryEntries.isNotEmpty && totalMeters > 0
+            ? OdoFormatters.formatDistance(
+                totalMeters,
+                miles: miles,
+                decimals: totalMeters >= 100000.0 ? 1 : 2,
+              )
+            : null);
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: AppLayout.heroRowMinHeight),
       child: RouteCanvas(
-        points: state.latestSparklineRoute,
+        points: state.isRunning ? state.activeRoute : const <List<double>>[],
+        multiRoutes: state.isRunning ? null : allHistoryEntries,
         height: AppLayout.heroRowMinHeight,
+        interactive: false,
         showPreviewWhenEmpty: true,
-        statusBadgeText: statusBadge,
+        fitPaddingPx: 16.0,
+        cameraTiltDeg: 38.0,
+        distanceBadgeText: distanceBadge,
+        distanceBadgeTopLeft: true,
         followLatestPoint: state.isRunning,
         headingDeg: state.isRunning ? state.headingDeg : null,
         fallbackCenterLon: state.lastLon,
@@ -360,8 +397,6 @@ class _SparklineCard extends StatelessWidget {
         onTap: () {
           if (state.isRunning) {
             showCockpitSheet(context, state);
-          } else if (displayedTrip != null) {
-            showTripDetailSheet(context, state, displayedTrip);
           } else {
             state.selectTab(1);
           }

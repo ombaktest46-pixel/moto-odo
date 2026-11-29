@@ -35,7 +35,10 @@ class RouteCanvas extends StatefulWidget {
     this.distanceBadgeText,
     this.distanceBadgeTopLeft = false,
     this.statusBadgeText,
+    this.fitPaddingPx,
     this.fitPaddingFraction,
+    this.zoomOffset = 0.0,
+    this.focusLatestOnCloseUp = false,
     this.cameraTiltDeg = 38.0,
     this.initialLayer = RouteLayerMode.tachGrid,
     this.initialDarkMode = DarkMapMode.minimalistDark,
@@ -65,8 +68,17 @@ class RouteCanvas extends StatefulWidget {
   final bool distanceBadgeTopLeft;
   final String? statusBadgeText;
 
-  /// Proporsi padding fit-bounds (mis. 0.15 = 15% padding di sekeliling bounding box seluruh rute)
+  /// Padding eksplisit dalam piksel untuk fit-bounds (mis. 36.0 di Semua Rute, 40.0 di Single Trip, 16.0 di Dashboard Atas)
+  final double? fitPaddingPx;
+
+  /// Proporsi padding fit-bounds (mis. 0.20 = 20% margin lega di sekeliling seluruh rute)
   final double? fitPaddingFraction;
+
+  /// Offset zoom tambahan (mis. +1.65 untuk close-up zoom ala minimap GTA VI di Widget 4x2)
+  final double zoomOffset;
+
+  /// Bila true dan [zoomOffset] > 0.4, kamera close-up berfokus ke rute terbaru / area terpadat
+  final bool focusLatestOnCloseUp;
 
   /// Sudut kemiringan perspektif kamera GTA VI (35.0 .. 45.0 derajat)
   final double cameraTiltDeg;
@@ -176,6 +188,35 @@ class _RouteCanvasState extends State<RouteCanvas>
     return entries.map((MapRouteEntry e) => e.points);
   }
 
+  double _resolvedPaddingPx() {
+    if (widget.fitPaddingPx != null) return widget.fitPaddingPx!;
+    if (widget.interactive) {
+      return widget.selectedRouteId != null ? 40.0 : 36.0;
+    }
+    return 16.0;
+  }
+
+  DarkMapViewport _computeFittedViewport(
+    List<MapRouteEntry> entries,
+    Size canvasSize,
+  ) {
+    final bool isSingleSelected = widget.selectedRouteId != null;
+    return DarkMapViewport.fitMultiRoutes(
+      routes: _targetRoutesForCamera(entries),
+      canvasSize: canvasSize,
+      padding: _resolvedPaddingPx(),
+      paddingFraction: widget.fitPaddingFraction ??
+          (widget.interactive ? (isSingleSelected ? 0.18 : 0.20) : null),
+      fallbackLon: widget.fallbackCenterLon,
+      fallbackLat: widget.fallbackCenterLat,
+      defaultSinglePointZoom: widget.followLatestPoint ? 16.0 : 14.8,
+      tiltDeg: widget.cameraTiltDeg,
+      zoomOffset: isSingleSelected ? 0.0 : widget.zoomOffset,
+      focusLatestOnCloseUp:
+          !isSingleSelected && widget.focusLatestOnCloseUp,
+    );
+  }
+
   void _animateCameraTo(DarkMapViewport target) {
     final bool disableAnim =
         WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
@@ -193,7 +234,8 @@ class _RouteCanvasState extends State<RouteCanvas>
     super.didUpdateWidget(oldWidget);
     final bool routesChanged = oldWidget.points != widget.points ||
         oldWidget.multiRoutes != widget.multiRoutes ||
-        oldWidget.selectedRouteId != widget.selectedRouteId;
+        oldWidget.selectedRouteId != widget.selectedRouteId ||
+        oldWidget.zoomOffset != widget.zoomOffset;
 
     if (oldWidget.points != widget.points) {
       _speedProfile = RouteGeometrySimplifier.computeNormalizedSpeedProfile(
@@ -221,14 +263,9 @@ class _RouteCanvasState extends State<RouteCanvas>
       } else if (_lastLayoutSize != null) {
         final List<MapRouteEntry> entries = _resolvedEntries();
         _userPannedAway = false;
-        final DarkMapViewport nextTarget = DarkMapViewport.fitMultiRoutes(
-          routes: _targetRoutesForCamera(entries),
-          canvasSize: _lastLayoutSize!,
-          padding: widget.interactive ? 28.0 : 18.0,
-          paddingFraction: widget.fitPaddingFraction,
-          fallbackLon: widget.fallbackCenterLon,
-          fallbackLat: widget.fallbackCenterLat,
-          tiltDeg: widget.cameraTiltDeg,
+        final DarkMapViewport nextTarget = _computeFittedViewport(
+          entries,
+          _lastLayoutSize!,
         );
         if (oldWidget.selectedRouteId != widget.selectedRouteId &&
             widget.interactive) {
@@ -273,14 +310,9 @@ class _RouteCanvasState extends State<RouteCanvas>
       );
     } else {
       final List<MapRouteEntry> entries = _resolvedEntries();
-      final DarkMapViewport target = DarkMapViewport.fitMultiRoutes(
-        routes: _targetRoutesForCamera(entries),
-        canvasSize: _lastLayoutSize!,
-        padding: widget.interactive ? 28.0 : 18.0,
-        paddingFraction: widget.fitPaddingFraction,
-        fallbackLon: widget.fallbackCenterLon,
-        fallbackLat: widget.fallbackCenterLat,
-        tiltDeg: widget.cameraTiltDeg,
+      final DarkMapViewport target = _computeFittedViewport(
+        entries,
+        _lastLayoutSize!,
       );
       _animateCameraTo(target);
     }
@@ -333,17 +365,7 @@ class _RouteCanvasState extends State<RouteCanvas>
 
               if (_viewport == null || _lastLayoutSize != canvasSize) {
                 _lastLayoutSize = canvasSize;
-                _viewport ??= DarkMapViewport.fitMultiRoutes(
-                  routes: _targetRoutesForCamera(entries),
-                  canvasSize: canvasSize,
-                  padding: widget.interactive ? 28.0 : 18.0,
-                  paddingFraction: widget.fitPaddingFraction,
-                  fallbackLon: widget.fallbackCenterLon,
-                  fallbackLat: widget.fallbackCenterLat,
-                  defaultSinglePointZoom:
-                      widget.followLatestPoint ? 16.0 : 14.8,
-                  tiltDeg: widget.cameraTiltDeg,
-                );
+                _viewport ??= _computeFittedViewport(entries, canvasSize);
               }
 
               final DarkMapViewport activeViewport = _viewport!;
@@ -566,7 +588,7 @@ class _RouteCanvasState extends State<RouteCanvas>
                         ),
                       ),
 
-                    // KONTROL PETA INTERAKTIF (Header Overlay Rapi Tanpa Bertabrakan!)
+                    // KONTROL PETA INTERAKTIF (Header Overlay Rapi & Lega Tanpa Bertabrakan!)
                     if (widget.interactive) ...<Widget>[
                       Positioned(
                         top: 8.0,
@@ -576,7 +598,7 @@ class _RouteCanvasState extends State<RouteCanvas>
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: <Widget>[
-                            // Kiri: Pill "Semua Rute" yang rapi & tidak terpotong
+                            // Kiri: Pill "Semua Rute" yang ringkas & rapi
                             Flexible(
                               child: Material(
                                 color: Colors.transparent,
@@ -588,8 +610,8 @@ class _RouteCanvasState extends State<RouteCanvas>
                                   borderRadius: AppRadius.pillBorder,
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 10.0,
-                                      vertical: 5.5,
+                                      horizontal: 8.5,
+                                      vertical: 4.5,
                                     ),
                                     decoration: BoxDecoration(
                                       color: widget.selectedRouteId != null
@@ -610,12 +632,12 @@ class _RouteCanvasState extends State<RouteCanvas>
                                       children: <Widget>[
                                         OdoSvgIcon(
                                           AssetRegistry.mapLayers,
-                                          size: 13.0,
+                                          size: 12.0,
                                           color: widget.selectedRouteId != null
                                               ? AppColors.text
                                               : AppColors.active,
                                         ),
-                                        const SizedBox(width: 5.0),
+                                        const SizedBox(width: 4.0),
                                         Flexible(
                                           child: Text(
                                             'Semua Rute',
@@ -623,7 +645,7 @@ class _RouteCanvasState extends State<RouteCanvas>
                                                 .copyWith(
                                               color: AppColors.text,
                                               fontWeight: FontWeight.w600,
-                                              fontSize: 11.0,
+                                              fontSize: 10.2,
                                             ),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
@@ -635,7 +657,7 @@ class _RouteCanvasState extends State<RouteCanvas>
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6.0),
+                            const SizedBox(width: 8.0),
 
                             // Kanan: Segmented Pill Switcher (Night | Day | Offline) + Cycle Button
                             Row(
@@ -684,6 +706,7 @@ class _RouteCanvasState extends State<RouteCanvas>
                                     ],
                                   ),
                                 ),
+                                const SizedBox(width: 2.0),
                                 _MapMiniControl(
                                   iconAsset: AssetRegistry.mapLayers,
                                   tooltip: 'Ganti mode peta gelap',
@@ -961,7 +984,7 @@ class _ModePillSegment extends StatelessWidget {
       onTap: onTap,
       borderRadius: AppRadius.pillBorder,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 5.0),
+        padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 4.5),
         decoration: BoxDecoration(
           color: selected
               ? AppColors.alpha(AppColors.text, 0.16)
@@ -973,14 +996,14 @@ class _ModePillSegment extends StatelessWidget {
           children: <Widget>[
             OdoSvgIcon(
               iconAsset,
-              size: 11.5,
+              size: 11.0,
               color: selected ? AppColors.text : AppColors.secondary,
             ),
-            const SizedBox(width: 3.5),
+            const SizedBox(width: 3.0),
             Text(
               label,
               style: AppTypography.labelSmall.copyWith(
-                fontSize: 10.2,
+                fontSize: 9.8,
                 color: selected ? AppColors.text : AppColors.secondary,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               ),
@@ -1643,30 +1666,49 @@ class _GtaRouteOverlayPainter extends CustomPainter {
           radius: miniMap ? 7.4 : 8.8,
         );
       } else {
-        // Mode Single Trip Focus (atau hanya 1 perjalanan):
-        // Tampilkan 1 Marker Panah Hitam-Putih (▲) di titik awal dan 1 Titik Pink Outline Hitam (●) di titik tujuan
+        // Mode Single Trip Focus (atau Tracking Aktif berjalan):
         final _ProjectedRoute focused = projectedRoutes.lastWhere(
           (_ProjectedRoute r) => r.isSelected,
           orElse: () => projectedRoutes.last,
         );
         final List<Offset> pts = focused.screenPoints;
         if (pts.isNotEmpty) {
-          if (pts.length >= 2) {
-            Map2DMarkers.drawEndPinkMarker(
+          if (headingDeg != null && headingDeg!.isFinite) {
+            // Saat tracking aktif berjalan, kamera mengikuti posisi GPS real-time dengan marker panah hitam-putih (▲)
+            if (pts.length >= 2) {
+              Map2DMarkers.drawMultiRouteEndpointDot(
+                canvas,
+                pts.first,
+                radius: miniMap ? 2.8 : 3.2,
+              );
+            }
+            final double liveAngleRad =
+                (headingDeg! - 90.0) * math.pi / 180.0;
+            Map2DMarkers.drawStartArrowMarker(
               canvas,
               pts.last,
-              radius: miniMap ? 5.0 : 6.0,
-              emphasized: true,
+              angleRad: liveAngleRad,
+              radius: miniMap ? 7.8 : 9.2,
+            );
+          } else {
+            // Single Trip Focus: 1 Marker Panah Hitam-Putih (▲) di titik awal & 1 Titik Pink Outline Hitam (●) di titik tujuan
+            if (pts.length >= 2) {
+              Map2DMarkers.drawEndPinkMarker(
+                canvas,
+                pts.last,
+                radius: miniMap ? 5.0 : 6.0,
+                emphasized: true,
+              );
+            }
+            final double angleRad =
+                RouteGeometrySimplifier.computeStartSegmentAngleRad(pts);
+            Map2DMarkers.drawStartArrowMarker(
+              canvas,
+              pts.first,
+              angleRad: angleRad,
+              radius: miniMap ? 7.6 : 9.2,
             );
           }
-          final double angleRad =
-              RouteGeometrySimplifier.computeStartSegmentAngleRad(pts);
-          Map2DMarkers.drawStartArrowMarker(
-            canvas,
-            pts.first,
-            angleRad: angleRad,
-            radius: miniMap ? 7.6 : 9.2,
-          );
         }
       }
     }

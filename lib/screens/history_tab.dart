@@ -572,6 +572,8 @@ class _HistoryTabState extends State<HistoryTab> {
                 onShowAllRoutes: () => setState(() => _selectedTripId = null),
                 height: 214.0,
                 interactive: true,
+                fitPaddingPx: focusedTrip != null ? 40.0 : 36.0,
+                fitPaddingFraction: focusedTrip != null ? 0.18 : 0.20,
                 emptyTitle: 'Rute tidak tersedia',
                 emptySubtitle:
                     'Belum ada koordinat GPS pada filter perjalanan ini.',
@@ -886,6 +888,7 @@ class _HistoryTabState extends State<HistoryTab> {
                                   TextSpan(
                                     style: AppTypography.labelSmall.copyWith(
                                       color: AppColors.secondary,
+                                      fontSize: 10.8,
                                     ),
                                     children: <InlineSpan>[
                                       const TextSpan(text: 'Durasi '),
@@ -896,7 +899,7 @@ class _HistoryTabState extends State<HistoryTab> {
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
-                                      const TextSpan(text: '  •  Rata-rata '),
+                                      const TextSpan(text: ' • Rata-rata '),
                                       TextSpan(
                                         text: avgStr,
                                         style: const TextStyle(
@@ -904,7 +907,7 @@ class _HistoryTabState extends State<HistoryTab> {
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
-                                      const TextSpan(text: '  •  Maksimal '),
+                                      const TextSpan(text: ' • Maks '),
                                       TextSpan(
                                         text: topStr,
                                         style: const TextStyle(
@@ -918,7 +921,7 @@ class _HistoryTabState extends State<HistoryTab> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              const SizedBox(width: AppSpacing.s8),
+                              const SizedBox(width: 6.0),
                               InkWell(
                                 onTap: () => showTripDetailSheet(
                                   context,

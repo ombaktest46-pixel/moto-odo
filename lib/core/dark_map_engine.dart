@@ -269,6 +269,7 @@ class DarkMapViewport {
     double? fallbackLat,
     double defaultSinglePointZoom = 15.5,
     double tiltDeg = 0.0,
+    double zoomOffset = 0.0,
   }) {
     return fitMultiRoutes(
       routes: <List<List<double>>>[points],
@@ -279,11 +280,14 @@ class DarkMapViewport {
       fallbackLat: fallbackLat,
       defaultSinglePointZoom: defaultSinglePointZoom,
       tiltDeg: tiltDeg,
+      zoomOffset: zoomOffset,
     );
   }
 
   /// Hitung kamera yang memuat banyak rute (Semua Rute) di dalam [canvasSize]
-  /// Mendukung [paddingFraction] (mis. 0.15 = 15% padding di sekeliling bounding box)
+  /// - Mendukung [padding] (mis. 36.0 / 40.0 px) atau [paddingFraction] (mis. 0.20 = 20% margin lega)
+  /// - Mendukung [zoomOffset] (mis. +1.65 untuk close-up zoom ala minimap GTA VI di Widget 4x2)
+  /// - Jika [focusLatestOnCloseUp] true dan [zoomOffset] > 0.5, kamera berfokus ke area terpadat / rute terbaru
   static DarkMapViewport fitMultiRoutes({
     required Iterable<List<List<double>>> routes,
     required Size canvasSize,
@@ -293,9 +297,13 @@ class DarkMapViewport {
     double? fallbackLat,
     double defaultSinglePointZoom = 15.5,
     double tiltDeg = 0.0,
+    double zoomOffset = 0.0,
+    bool focusLatestOnCloseUp = false,
   }) {
     final List<List<double>> allValid = <List<double>>[];
+    List<List<double>>? firstValidRoute;
     for (final List<List<double>> route in routes) {
+      final List<List<double>> routeValid = <List<double>>[];
       for (final List<double> pt in route) {
         if (pt.length >= 2 &&
             pt[0].isFinite &&
@@ -305,7 +313,11 @@ class DarkMapViewport {
             pt[1] >= -90.0 &&
             pt[1] <= 90.0) {
           allValid.add(pt);
+          routeValid.add(pt);
         }
+      }
+      if (firstValidRoute == null && routeValid.isNotEmpty) {
+        firstValidRoute = routeValid;
       }
     }
 
@@ -317,7 +329,7 @@ class DarkMapViewport {
         return DarkMapViewport(
           centerLon: fallbackLon,
           centerLat: fallbackLat,
-          zoom: defaultSinglePointZoom,
+          zoom: (defaultSinglePointZoom + zoomOffset).clamp(minZoom, maxZoom),
           tiltDeg: tiltDeg,
         );
       }
@@ -328,7 +340,7 @@ class DarkMapViewport {
       return DarkMapViewport(
         centerLon: allValid.first[0],
         centerLat: allValid.first[1],
-        zoom: defaultSinglePointZoom,
+        zoom: (defaultSinglePointZoom + zoomOffset).clamp(minZoom, maxZoom),
         tiltDeg: tiltDeg,
       );
     }
@@ -347,24 +359,52 @@ class DarkMapViewport {
       if (ny > maxNormY) maxNormY = ny;
     }
 
-    final double centerLon = normXToLon((minNormX + maxNormX) / 2.0);
-    final double centerLat = normYToLat((minNormY + maxNormY) / 2.0);
+    double centerNormX = (minNormX + maxNormX) / 2.0;
+    double centerNormY = (minNormY + maxNormY) / 2.0;
+
+    // Jika close-up zoom aktif (seperti pada Widget 4x2), geser pusat kamera secara proporsional
+    // ke arah rute terbaru / area aktif agar lekukan garis neon pink terlihat besar, jelas, dan padat di tengah
+    if (focusLatestOnCloseUp &&
+        zoomOffset > 0.4 &&
+        firstValidRoute != null &&
+        firstValidRoute.isNotEmpty) {
+      double rMinX = 1.0;
+      double rMaxX = 0.0;
+      double rMinY = 1.0;
+      double rMaxY = 0.0;
+      for (final List<double> pt in firstValidRoute) {
+        final double nx = lonToNormX(pt[0]);
+        final double ny = latToNormY(pt[1]);
+        if (nx < rMinX) rMinX = nx;
+        if (nx > rMaxX) rMaxX = nx;
+        if (ny < rMinY) rMinY = ny;
+        if (ny > rMaxY) rMaxY = ny;
+      }
+      final double latestCx = (rMinX + rMaxX) / 2.0;
+      final double latestCy = (rMinY + rMaxY) / 2.0;
+      // Blend 65% pusat rute terbaru + 35% centroid global agar tetap memuat jaringan rute sekitarnya
+      centerNormX = centerNormX * 0.35 + latestCx * 0.65;
+      centerNormY = centerNormY * 0.35 + latestCy * 0.65;
+    }
+
+    final double centerLon = normXToLon(centerNormX);
+    final double centerLat = normYToLat(centerNormY);
 
     if ((maxNormX - minNormX).abs() < 1e-7 &&
         (maxNormY - minNormY).abs() < 1e-7) {
       return DarkMapViewport(
         centerLon: centerLon,
         centerLat: centerLat,
-        zoom: defaultSinglePointZoom,
+        zoom: (defaultSinglePointZoom + zoomOffset).clamp(minZoom, maxZoom),
         tiltDeg: tiltDeg,
       );
     }
 
     final double padW = paddingFraction != null
-        ? canvasSize.width * paddingFraction
+        ? math.max(padding, canvasSize.width * paddingFraction)
         : padding;
     final double padH = paddingFraction != null
-        ? canvasSize.height * paddingFraction
+        ? math.max(padding, canvasSize.height * paddingFraction)
         : padding;
 
     final double availW = math.max(24.0, canvasSize.width - padW * 2.0);
@@ -375,8 +415,12 @@ class DarkMapViewport {
     final double requiredWorldW = availW / spanX;
     final double requiredWorldH = availH / spanY;
     final double targetWorld = math.min(requiredWorldW, requiredWorldH);
+    // Jangan pernah mengunci batas bawah zoom terlalu tinggi (seperti 9.5/10.0) agar semua rute
+    // lintas kota selalu masuk 100% utuh tanpa terpotong keluar kotak!
+    final double baseFittedZoom =
+        (math.log(targetWorld / tileSize) / math.ln2).clamp(3.5, 17.4);
     final double computedZoom =
-        (math.log(targetWorld / tileSize) / math.ln2).clamp(8.5, 17.6);
+        (baseFittedZoom + zoomOffset).clamp(3.5, 17.8);
 
     return DarkMapViewport(
       centerLon: centerLon,

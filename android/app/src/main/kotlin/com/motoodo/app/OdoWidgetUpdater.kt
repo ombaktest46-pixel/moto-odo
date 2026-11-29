@@ -1078,17 +1078,39 @@ object OdoWidgetUpdater {
             totalPointCount = 1
         }
 
-        // Padding 15% di sekeliling bounding box seluruh jaringan rute
-        val padW = widthPx * 0.15
-        val padH = heightPx * 0.15
+        // Close-Up Zoom (+1.75 level lebih dalam dari fit-bounds normal ala minimap GTA VI)
+        // Fokus ke area terpadat / rute terbaru agar lekukan garis neon pink & titik-titik riwayat terlihat besar, tegas, dan detail
+        val padW = widthPx * 0.14
+        val padH = heightPx * 0.14
         val availW = max(32.0, widthPx - padW * 2.0)
         val availH = max(32.0, heightPx - padH * 2.0)
         val spanX = max(maxX - minX, 1e-6)
         val spanY = max(maxY - minY, 1e-6)
-        val zoomFactor = 2.0.pow(zoomBias.toDouble() * 0.65)
+        val closeUpLevels = 1.75 + (zoomBias.toDouble() * 0.65)
+        val zoomFactor = 2.0.pow(closeUpLevels)
         val baseScale = min(availW / spanX, availH / spanY) * zoomFactor
-        val centerNormX = (minX + maxX) / 2.0
-        val centerNormY = (minY + maxY) / 2.0
+
+        var centerNormX = (minX + maxX) / 2.0
+        var centerNormY = (minY + maxY) / 2.0
+        val latestRoute = nonEmptyRoutes.lastOrNull()
+        if (latestRoute != null && latestRoute.isNotEmpty() && zoomBias >= 0) {
+            var rMinX = 1.0
+            var rMaxX = 0.0
+            var rMinY = 1.0
+            var rMaxY = 0.0
+            for ((lon, lat) in latestRoute) {
+                val nx = lonToNormX(lon)
+                val ny = latToNormY(lat)
+                if (nx < rMinX) rMinX = nx
+                if (nx > rMaxX) rMaxX = nx
+                if (ny < rMinY) rMinY = ny
+                if (ny > rMaxY) rMaxY = ny
+            }
+            val latestCx = (rMinX + rMaxX) / 2.0
+            val latestCy = (rMinY + rMaxY) / 2.0
+            centerNormX = centerNormX * 0.35 + latestCx * 0.65
+            centerNormY = centerNormY * 0.35 + latestCy * 0.65
+        }
         val centerX = widthPx / 2.0
         val centerY = heightPx / 2.0
 
