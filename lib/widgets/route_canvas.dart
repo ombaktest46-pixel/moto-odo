@@ -1360,21 +1360,114 @@ class _GtaVectorBaseMapPainter extends CustomPainter {
     );
   }
 
-  /// Grid Vektor GTA VI Halus (ketika mode Offline dipilih atau sebelum vector tile selesai diunduh)
+  /// Blok Jalan & Gedung 3D Vektor GTA VI Halus (ketika mode Offline dipilih atau sebelum vector tile selesai diunduh)
+  /// 100% bebas burik dan tanpa label teks!
   void _drawCleanGtaOfflineVectorGrid(
     Canvas canvas,
     Size size, {
     required bool isDay,
     required double tiltRad,
   }) {
+    final double w = size.width;
+    final double h = size.height;
+
+    // Taman & Kanal Air Vektor Halus
+    final Paint parkPaint = Paint()
+      ..color = isDay ? Map2DColors.dayParks : Map2DColors.navyParks
+      ..style = PaintingStyle.fill;
+    final Path parkPath = Path()
+      ..moveTo(0.0, 0.0)
+      ..lineTo(w * 0.34, 0.0)
+      ..lineTo(w * 0.25, h * 0.34)
+      ..lineTo(0.0, h * 0.40)
+      ..close();
+    canvas.drawPath(parkPath, parkPaint);
+
+    final Paint waterPaint = Paint()
+      ..color = isDay ? Map2DColors.dayWater : Map2DColors.navyWater
+      ..style = PaintingStyle.fill;
+    final Path waterPath = Path()
+      ..moveTo(w * 0.74, 0.0)
+      ..lineTo(w, 0.0)
+      ..lineTo(w, h * 0.28)
+      ..lineTo(w * 0.66, h * 0.18)
+      ..close();
+    canvas.drawPath(waterPath, waterPaint);
+
+    // Blok Gedung 3D Ekstrusi Halus (#262C3A Night / #8C92A0 Day)
+    final Paint wallPaint = Paint()
+      ..color = isDay
+          ? Map2DColors.dayBuildingExtrusion
+          : Map2DColors.navyBuildingExtrusion
+      ..style = PaintingStyle.fill;
+    final Paint roofPaint = Paint()
+      ..color =
+          isDay ? Map2DColors.dayBuildingRoof : Map2DColors.navyBuildingRoof
+      ..style = PaintingStyle.fill;
+
+    final List<RRect> blocks = <RRect>[
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.08, h * 0.50, w * 0.26, h * 0.32),
+        const Radius.circular(6.0),
+      ),
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.54, h * 0.44, w * 0.32, h * 0.34),
+        const Radius.circular(6.0),
+      ),
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.44, h * 0.10, w * 0.22, h * 0.20),
+        const Radius.circular(5.0),
+      ),
+    ];
+    final double shiftY = -math.sin(tiltRad).clamp(0.2, 0.7) * 5.0;
+    final double shiftX = shiftY * 0.35;
+    for (final RRect b in blocks) {
+      canvas.drawRRect(b, wallPaint);
+      canvas.drawRRect(b.shift(Offset(shiftX, shiftY)), roofPaint);
+    }
+
+    // Jalan Raya & Gang Vektor Lebar (#32394A casing #252B38 Night / #D6D6D0 Day)
+    final Color casingColor =
+        isDay ? Map2DColors.dayRoadCasing : Map2DColors.navyRoadCasing;
+    final Color fillColor =
+        isDay ? Map2DColors.dayRoadFill : Map2DColors.navyRoadFill;
+
+    final Path roadNetwork = Path()
+      ..moveTo(-12.0, h * 0.44)
+      ..quadraticBezierTo(w * 0.48, h * 0.36, w + 12.0, h * 0.32)
+      ..moveTo(w * 0.38, -12.0)
+      ..quadraticBezierTo(w * 0.44, h * 0.50, w * 0.52, h + 12.0)
+      ..moveTo(w * 0.16, h + 12.0)
+      ..lineTo(w * 0.84, -12.0);
+
+    canvas.drawPath(
+      roadNetwork,
+      Paint()
+        ..color = casingColor
+        ..strokeWidth = 14.0
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawPath(
+      roadNetwork,
+      Paint()
+        ..color = fillColor
+        ..strokeWidth = 10.2
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Grid Vektor Halus
     final Color gridColor =
         isDay ? Map2DColors.dayGridLine : Map2DColors.navyGridLine;
     final Paint gridPaint = Paint()
-      ..color = AppColors.alpha(gridColor, 0.85)
-      ..strokeWidth = 1.1
+      ..color = AppColors.alpha(gridColor, 0.45)
+      ..strokeWidth = 0.9
       ..style = PaintingStyle.stroke;
 
-    const double spacing = 36.0;
+    const double spacing = 42.0;
     final double world = viewport.worldSizePixels;
     final double offsetX =
         -(DarkMapViewport.lonToNormX(viewport.centerLon) * world) % spacing;
@@ -1477,7 +1570,7 @@ class _GtaRouteOverlayPainter extends CustomPainter {
 
     if (projectedRoutes.isEmpty) return;
 
-    // 1. Gambar semua garis rute neon pink (Outer Glow #FF1E90 0.35 + Core #FF52B4 1.0)
+    // 1. Gambar semua garis rute neon pink (Outer Glow #FF1E90 0.35 lebar 12.0 + Core #FF52B4 1.0 lebar 5.0)
     for (final _ProjectedRoute pr in projectedRoutes) {
       final List<Offset> pts = pr.screenPoints;
       if (pts.length < 2) continue;
@@ -1495,7 +1588,7 @@ class _GtaRouteOverlayPainter extends CustomPainter {
         Map2DMarkers.drawPinkRoutePolyline(
           canvas,
           simplified,
-          coreWidth: miniMap ? 3.2 : (pr.isSelected ? 4.8 : 2.8),
+          coreWidth: miniMap ? 3.4 : (pr.isSelected ? 5.0 : 3.0),
           selected: pr.isSelected,
           miniMap: miniMap,
         );

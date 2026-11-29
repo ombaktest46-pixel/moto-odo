@@ -697,12 +697,12 @@ class Map2DMarkers {
   }
 
   /// Gambar Garis Rute Neon Pink Menyala (GTA VI GPS Line):
-  /// - Outer Glow: #FF1E90 (opacity 0.35, lebar ~12.0 pada peta utama)
-  /// - Core Line: #FF52B4 (opacity 1.0, lebar ~5.0, lineCap: round, lineJoin: round)
+  /// - Outer Glow: #FF1E90 (opacity 0.35, lebar 12.0)
+  /// - Core Line: #FF52B4 (opacity 1.0, lebar 5.0, lineCap: round, lineJoin: round)
   static void drawPinkRoutePolyline(
     Canvas canvas,
     List<Offset> pts, {
-    double coreWidth = 4.6,
+    double coreWidth = 5.0,
     bool selected = true,
     bool miniMap = false,
   }) {
@@ -712,11 +712,12 @@ class Map2DMarkers {
       path.lineTo(pts[i].dx, pts[i].dy);
     }
 
-    final double alphaMul = selected ? 1.0 : 0.75;
-    final double effectiveCore = selected ? coreWidth : coreWidth * 0.82;
-    final double outerWidth = miniMap ? effectiveCore * 2.4 : effectiveCore * 2.45;
+    final double alphaMul = selected ? 1.0 : 0.78;
+    final double effectiveCore = selected ? coreWidth : coreWidth * 0.78;
+    final double outerWidth =
+        miniMap ? effectiveCore * 2.35 : (selected ? 12.0 : 9.2);
 
-    // 1. Outer Glow: #FF1E90 (opacity 0.35)
+    // 1. Outer Glow: #FF1E90 (opacity 0.35, lebar 12.0)
     final Paint outerGlow = Paint()
       ..color = const Color(0xFFFF1E90).withAlpha(
         (0.35 * 255 * alphaMul).round().clamp(24, 110),
@@ -727,22 +728,22 @@ class Map2DMarkers {
       ..strokeJoin = StrokeJoin.round
       ..maskFilter = MaskFilter.blur(
         BlurStyle.normal,
-        miniMap ? 2.5 : (selected ? 3.8 : 2.2),
+        miniMap ? 2.4 : (selected ? 3.5 : 2.0),
       );
     canvas.drawPath(path, outerGlow);
 
-    // 2. Middle Transition Glow (#FF2A9D)
+    // 2. Middle Transition Glow (#FF2A9D / #FF75C3)
     final Paint middlePaint = Paint()
       ..color = Map2DColors.routeMiddle.withAlpha(
         (0xB8 * alphaMul).round().clamp(50, 210),
       )
-      ..strokeWidth = effectiveCore * 1.38
+      ..strokeWidth = effectiveCore * 1.42
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(path, middlePaint);
 
-    // 3. Core Line: #FF52B4 (opacity 1.0, lineCap: round, lineJoin: round)
+    // 3. Core Line: #FF52B4 (opacity 1.0, lebar 5.0, lineCap: round, lineJoin: round)
     final Paint corePaint = Paint()
       ..color = Map2DColors.routeCore.withAlpha(
         (255 * (selected ? 1.0 : 0.88)).round().clamp(140, 255),

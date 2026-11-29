@@ -1,7 +1,11 @@
 {
   "version": 8,
-  "name": "MOTO ODO route-only offline overlay",
+  "name": "MOTO ODO GTA VI Vector HD Style",
   "sources": {
+    "openmaptiles": {
+      "type": "vector",
+      "url": "https://tiles.openfreemap.org/planet"
+    },
     "route": {
       "type": "geojson",
       "data": {
@@ -15,7 +19,69 @@
       "id": "background",
       "type": "background",
       "paint": {
-        "background-color": "#0F1A1A"
+        "background-color": "#1A1E29"
+      }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "water",
+      "paint": {
+        "fill-color": "#11151E"
+      }
+    },
+    {
+      "id": "park",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "park",
+      "paint": {
+        "fill-color": "#1F2633"
+      }
+    },
+    {
+      "id": "roads-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#252B38",
+        "line-width": 4.5
+      }
+    },
+    {
+      "id": "roads",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#32394A",
+        "line-width": 3.0
+      }
+    },
+    {
+      "id": "building-3d",
+      "type": "fill-extrusion",
+      "source": "openmaptiles",
+      "source-layer": "building",
+      "paint": {
+        "fill-extrusion-color": "#262C3A",
+        "fill-extrusion-opacity": 0.85
+      }
+    },
+    {
+      "id": "route-glow",
+      "type": "line",
+      "source": "route",
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#FF1E90",
+        "line-opacity": 0.35,
+        "line-width": 12
       }
     },
     {
@@ -27,8 +93,8 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#4C9EFF",
-        "line-width": 3
+        "line-color": "#FF52B4",
+        "line-width": 5
       }
     }
   ]
