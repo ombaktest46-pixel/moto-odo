@@ -59,40 +59,39 @@ extension DarkMapModeX on DarkMapMode {
 }
 
 /// Palet Warna Vector Map HD Gaya GTA VI & Garis Rute Neon Pink
+/// Sinkron dengan assets/map_styles/gta_night.json & assets/map_styles/gta_day.json
 class Map2DColors {
   Map2DColors._();
 
-  // Mode GTA Night (Default)
-  static const Color navyBackground = Color(0xFF1A1E29);
-  static const Color navyWater = Color(0xFF11151E);
-  static const Color navyParks = Color(0xFF1F2633);
-  static const Color navyRoadCasing = Color(0xFF252B38);
-  static const Color navyRoadFill = Color(0xFF32394A);
-  static const Color navyBuildingExtrusion = Color(0xD9262C3A); // opacity 0.85
-  static const Color navyBuildingRoof = Color(0xE62C3344);
-  static const Color navySurface = Color(0xFF1A1E29);
+  // Mode GTA Night (gta_night.json)
+  static const Color navyBackground = Color(0xFF181C26);
+  static const Color navyWater = Color(0xFF121824);
+  static const Color navyParks = Color(0xFF1B2626);
+  static const Color navyRoadCasing = Color(0xFF3E465C);
+  static const Color navyRoadFill = Color(0xFF2E3446);
+  static const Color navyBuildingExtrusion = Color(0xD9222736); // #222736 opacity 0.85
+  static const Color navyBuildingRoof = Color(0xE6282E40);
+  static const Color navySurface = Color(0xFF181C26);
   static const Color navyGridLine = Color(0xFF252B38);
 
-  // Mode GTA Day
-  static const Color dayBackground = Color(0xFFA9A9A4);
-  static const Color dayWater = Color(0xFF7D939E);
-  static const Color dayParks = Color(0xFF688469);
-  static const Color dayRoadCasing = Color(0xFFBDBDB7);
-  static const Color dayRoadFill = Color(0xFFD6D6D0);
-  static const Color dayBuildingExtrusion = Color(0xD98C92A0);
-  static const Color dayBuildingRoof = Color(0xE6969CA8);
-  static const Color dayGridLine = Color(0xFF999994);
+  // Mode GTA Day (gta_day.json)
+  static const Color dayBackground = Color(0xFFB8BCC4);
+  static const Color dayWater = Color(0xFF748CA8);
+  static const Color dayParks = Color(0xFF5E7A5E);
+  static const Color dayRoadCasing = Color(0xFF9EA3AE);
+  static const Color dayRoadFill = Color(0xFFD6D8DE);
+  static const Color dayBuildingExtrusion = Color(0xD98B92A4); // #8B92A4 opacity 0.85
+  static const Color dayBuildingRoof = Color(0xE6969DB0);
+  static const Color dayGridLine = Color(0xFF9EA3AE);
 
   // Garis Rute Neon Pink Menyala (GTA VI GPS Line)
-  // Outer Glow: #FF1E90 (opacity 0.35 -> 0x59FF1E90)
-  static const Color routeOuterGlow = Color(0x59FF1E90);
+  static const Color routeOuterGlow = Color(0x59FF2A9D); // #FF2A9D opacity 0.35
   static const Color routeMiddle = Color(0xB8FF2A9D);
-  // Core Line: #FF52B4 (opacity 1.0) & #FF75C3 highlight
-  static const Color routeCore = Color(0xFFFF52B4);
+  static const Color routeCore = Color(0xFFFF66B8);      // #FF66B8 core line
   static const Color routeHighlight = Color(0xFFFF75C3);
   static const Color multiRoutePulseDot = Color(0xFFFF85C8);
-  static const Color endMarkerPink = Color(0xFFFF52B4);
-  static const Color startMarkerFill = Color(0xFF0A0E14);
+  static const Color endMarkerPink = Color(0xFFFF4DB2);
+  static const Color startMarkerFill = Color(0xFF111318);
 }
 
 /// Representasi satu polyline perjalanan terpisah (agar antar-trip tidak pernah tersambung palsu)

@@ -7,12 +7,12 @@
     android:baselineAligned="false"
     android:orientation="horizontal"
     android:paddingStart="12dp"
-    android:paddingTop="12dp"
+    android:paddingTop="10dp"
     android:paddingEnd="12dp"
-    android:paddingBottom="12dp"
+    android:paddingBottom="10dp"
     android:weightSum="100">
 
-    <!-- SISI KIRI (50% = Area 2x2): Nama Motor / MOTO ODO + Odometer + Trip A + 3 Ikon (Oli, Rem, Servis) -->
+    <!-- SISI KIRI (50% = Area 2x2): Header Brand + Odometer + Trip A + 3 Ikon (Oli, Rem, Servis) + Tombol Kapsul GPS ON/OFF -->
     <LinearLayout
         android:id="@+id/widget_large_left_panel"
         android:layout_width="0dp"
@@ -31,6 +31,7 @@
             android:gravity="center_vertical"
             android:orientation="vertical">
 
+            <!-- Header Brand: Ikon gunung kecil + teks MOTO ODO -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -39,8 +40,8 @@
 
                 <ImageView
                     android:id="@+id/widget_large_logo"
-                    android:layout_width="20dp"
-                    android:layout_height="14dp"
+                    android:layout_width="18dp"
+                    android:layout_height="13dp"
                     android:contentDescription="@null"
                     android:scaleType="fitStart"
                     android:src="@drawable/odo_splash_logo" />
@@ -60,43 +61,13 @@
                     android:text="MOTO ODO"
                     android:textColor="@color/odo_secondary"
                     android:textSize="10sp" />
-
-                <LinearLayout
-                    android:id="@+id/widget_large_gps_toggle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="20dp"
-                    android:contentDescription="@string/odo_widget_toggle_desc"
-                    android:gravity="center"
-                    android:orientation="horizontal"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="2dp">
-
-                    <ImageView
-                        android:id="@+id/widget_large_gps_dot"
-                        android:layout_width="6dp"
-                        android:layout_height="6dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/odo_widget_dot_active" />
-
-                    <TextView
-                        android:id="@+id/widget_large_gps_label"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:fontFamily="@font/inter_medium"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:singleLine="true"
-                        android:text="GPS"
-                        android:textColor="@color/odo_secondary"
-                        android:textSize="9.5sp" />
-                </LinearLayout>
             </LinearLayout>
 
+            <!-- Angka Odometer Utama (Tebal, Kontras Tinggi) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:gravity="bottom"
                 android:orientation="horizontal">
 
@@ -112,7 +83,7 @@
                     android:singleLine="true"
                     android:text="514,9"
                     android:textColor="@color/odo_text"
-                    android:textSize="26sp" />
+                    android:textSize="24sp" />
 
                 <TextView
                     android:id="@+id/widget_large_odo_unit"
@@ -122,13 +93,14 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:paddingStart="4dp"
-                    android:paddingBottom="3dp"
+                    android:paddingBottom="2dp"
                     android:singleLine="true"
                     android:text="km"
                     android:textColor="@color/odo_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
+            <!-- Sub-teks Trip A • 262,9 km -->
             <TextView
                 android:id="@+id/widget_large_trip_a"
                 android:layout_width="match_parent"
@@ -142,15 +114,15 @@
                 android:singleLine="true"
                 android:text="Trip A  •  0,0 km"
                 android:textColor="@color/odo_secondary"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
 
-        <!-- Tepat TIGA ikon sejajar: Oli | Rem | Servis -->
+        <!-- 3 Ikon Status Perawatan (1 Baris): Oli | Rem | Servis -->
         <LinearLayout
             android:id="@+id/widget_large_maint_area"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:layout_marginTop="4dp"
+            android:layout_height="30dp"
+            android:layout_marginTop="3dp"
             android:baselineAligned="false"
             android:contentDescription="@string/odo_widget_maint_desc"
             android:gravity="center_vertical"
@@ -165,8 +137,8 @@
 
                 <ImageView
                     android:id="@+id/widget_large_icon_oil"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:layout_gravity="center"
                     android:contentDescription="@null"
                     android:src="@drawable/odo_maintenance_oil" />
@@ -176,8 +148,8 @@
                     android:layout_width="6dp"
                     android:layout_height="6dp"
                     android:layout_gravity="top|end"
-                    android:layout_marginTop="5dp"
-                    android:layout_marginEnd="5dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="4dp"
                     android:contentDescription="@null"
                     android:src="@drawable/odo_widget_dot_warning"
                     android:visibility="gone" />
@@ -193,8 +165,8 @@
 
                 <ImageView
                     android:id="@+id/widget_large_icon_brake"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:layout_gravity="center"
                     android:contentDescription="@null"
                     android:src="@drawable/odo_maintenance_brake" />
@@ -204,8 +176,8 @@
                     android:layout_width="6dp"
                     android:layout_height="6dp"
                     android:layout_gravity="top|end"
-                    android:layout_marginTop="5dp"
-                    android:layout_marginEnd="5dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="4dp"
                     android:contentDescription="@null"
                     android:src="@drawable/odo_widget_dot_warning"
                     android:visibility="gone" />
@@ -220,8 +192,8 @@
 
                 <ImageView
                     android:id="@+id/widget_large_icon_service"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:layout_gravity="center"
                     android:contentDescription="@null"
                     android:src="@drawable/odo_maintenance_service" />
@@ -231,16 +203,51 @@
                     android:layout_width="6dp"
                     android:layout_height="6dp"
                     android:layout_gravity="top|end"
-                    android:layout_marginTop="5dp"
-                    android:layout_marginEnd="5dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="4dp"
                     android:contentDescription="@null"
                     android:src="@drawable/odo_widget_dot_danger"
                     android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>
+
+        <!-- Tombol Toggle Kapsul GPS ON / OFF tepat di bawah 3 ikon perawatan -->
+        <LinearLayout
+            android:id="@+id/widget_large_gps_toggle"
+            android:layout_width="match_parent"
+            android:layout_height="26dp"
+            android:layout_marginTop="5dp"
+            android:background="@drawable/odo_widget_gps_pill_off"
+            android:contentDescription="@string/odo_widget_toggle_desc"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:id="@+id/widget_large_gps_dot"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:contentDescription="@null"
+                android:src="@drawable/odo_widget_dot_muted" />
+
+            <TextView
+                android:id="@+id/widget_large_gps_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:ellipsize="end"
+                android:fontFamily="@font/inter_bold"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="GPS OFF"
+                android:textColor="@color/odo_secondary"
+                android:textSize="10sp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- SISI KANAN (50% = Area 2x2): Mini-Map 2D Navy + Rute Pink + Panah Awal + Titik Pink Akhir + Kompas N + Badge Jarak -->
+    <!-- SISI KANAN (50% = Area 2x2): Peta Always-On 3D GTA VI (Tilt 60°, Z16.5, Gedung 3D, Rute Neon Pink) -->
     <FrameLayout
         android:id="@+id/widget_large_map_area"
         android:layout_width="0dp"
@@ -259,7 +266,7 @@
         <LinearLayout
             android:id="@+id/widget_large_map_controls"
             android:layout_width="wrap_content"
-            android:layout_height="24dp"
+            android:layout_height="22dp"
             android:layout_gravity="bottom|start"
             android:layout_marginStart="5dp"
             android:layout_marginBottom="5dp"
@@ -271,7 +278,7 @@
 
             <TextView
                 android:id="@+id/widget_large_map_locate"
-                android:layout_width="22dp"
+                android:layout_width="20dp"
                 android:layout_height="match_parent"
                 android:contentDescription="Pusatkan peta ke lokasi GPS"
                 android:fontFamily="@font/inter_bold"
@@ -279,11 +286,11 @@
                 android:includeFontPadding="false"
                 android:text="◎"
                 android:textColor="@color/odo_active"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
 
             <TextView
                 android:id="@+id/widget_large_map_zoom_out"
-                android:layout_width="20dp"
+                android:layout_width="19dp"
                 android:layout_height="match_parent"
                 android:contentDescription="Perkecil peta"
                 android:fontFamily="@font/manrope_bold"
@@ -291,11 +298,11 @@
                 android:includeFontPadding="false"
                 android:text="−"
                 android:textColor="@color/odo_text"
-                android:textSize="13sp" />
+                android:textSize="12.5sp" />
 
             <TextView
                 android:id="@+id/widget_large_map_zoom_in"
-                android:layout_width="20dp"
+                android:layout_width="19dp"
                 android:layout_height="match_parent"
                 android:contentDescription="Perbesar peta"
                 android:fontFamily="@font/manrope_bold"
@@ -303,7 +310,7 @@
                 android:includeFontPadding="false"
                 android:text="+"
                 android:textColor="@color/odo_text"
-                android:textSize="13sp" />
+                android:textSize="12.5sp" />
         </LinearLayout>
     </FrameLayout>
 </LinearLayout>

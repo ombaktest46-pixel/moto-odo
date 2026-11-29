@@ -51,6 +51,8 @@ flutter:
     - assets/empty-states/
     - assets/map-style/maplibre-route-overlay.json
     - assets/map-style/route-preview.svg
+    - assets/map_styles/gta_night.json
+    - assets/map_styles/gta_day.json
     - assets/typography/OFL-Inter.txt
     - assets/typography/OFL-Manrope.txt
 

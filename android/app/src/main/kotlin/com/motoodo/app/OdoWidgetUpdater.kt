@@ -756,40 +756,46 @@ object OdoWidgetUpdater {
 
         val gpsReady = snapshot.isRunning ||
             (snapshot.autoTracking && snapshot.hasLocationPermission)
+        val gpsPillBgRes: Int
         val gpsDotRes: Int
         val gpsLabel: String
         val gpsTextColor: Int
         when {
             snapshot.isRunning && snapshot.isPaused -> {
+                gpsPillBgRes = R.drawable.odo_widget_gps_pill_on
                 gpsDotRes = R.drawable.odo_widget_dot_warning
-                gpsLabel = "Jeda"
+                gpsLabel = "GPS ON  •  Jeda"
                 gpsTextColor = COLOR_WARNING
             }
             snapshot.isRunning -> {
+                gpsPillBgRes = R.drawable.odo_widget_gps_pill_on
                 gpsDotRes = R.drawable.odo_widget_dot_active
-                gpsLabel = "GPS"
-                gpsTextColor = COLOR_SECONDARY
+                gpsLabel = "GPS ON  •  Merekam"
+                gpsTextColor = COLOR_TEXT
             }
             gpsReady -> {
+                gpsPillBgRes = R.drawable.odo_widget_gps_pill_on
                 gpsDotRes = R.drawable.odo_widget_dot_active
-                gpsLabel = "GPS"
-                gpsTextColor = COLOR_SECONDARY
+                gpsLabel = "GPS ON  •  Merekam"
+                gpsTextColor = COLOR_TEXT
             }
             else -> {
+                gpsPillBgRes = R.drawable.odo_widget_gps_pill_off
                 gpsDotRes = R.drawable.odo_widget_dot_muted
-                gpsLabel = "Off"
-                gpsTextColor = COLOR_MUTED
+                gpsLabel = "GPS OFF"
+                gpsTextColor = COLOR_SECONDARY
             }
         }
+        views.setInt(R.id.widget_large_gps_toggle, "setBackgroundResource", gpsPillBgRes)
         views.setImageViewResource(R.id.widget_large_gps_dot, gpsDotRes)
         views.setTextViewText(R.id.widget_large_gps_label, gpsLabel)
         views.setTextColor(R.id.widget_large_gps_label, gpsTextColor)
         views.setContentDescription(
             R.id.widget_large_gps_toggle,
             if (gpsReady) {
-                "Status GPS aktif. Ketuk untuk menghentikan pelacakan."
+                "Status GPS ON Merekam. Ketuk untuk mematikan pelacakan."
             } else {
-                "Status GPS nonaktif. Ketuk untuk mulai melacak perjalanan."
+                "Status GPS OFF. Ketuk untuk menyalakan pelacakan perjalanan."
             }
         )
 
@@ -1143,27 +1149,35 @@ object OdoWidgetUpdater {
         }
         canvas.drawRect(cardRect, bgPaint)
 
-        // 2. Blok lahan / bangunan sekitar yang miring mengikuti perspektif jalan (#1E2330)
-        val blockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = COLOR_GTA_BLOCK
-        }
-        val leftBlock = Path().apply {
-            moveTo(0f, h * 0.12f)
-            lineTo(w * 0.28f, h * 0.08f)
-            lineTo(w * 0.16f, h * 0.62f)
-            lineTo(0f, h * 0.68f)
+        // 2. Area Taman (#1B2626) & Air (#121824) sesuai gta_night.json
+        val parkArea = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(w * 0.36f, 0f)
+            lineTo(w * 0.24f, h * 0.30f)
+            lineTo(0f, h * 0.34f)
             close()
         }
-        val rightBlock = Path().apply {
-            moveTo(w * 0.74f, h * 0.26f)
-            lineTo(w, h * 0.22f)
-            lineTo(w, h * 0.88f)
-            lineTo(w * 0.66f, h * 0.92f)
+        canvas.drawPath(
+            parkArea,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = 0xFF1B2626.toInt()
+            }
+        )
+        val waterArea = Path().apply {
+            moveTo(w * 0.76f, 0f)
+            lineTo(w, 0f)
+            lineTo(w, h * 0.24f)
+            lineTo(w * 0.68f, h * 0.16f)
             close()
         }
-        canvas.drawPath(leftBlock, blockPaint)
-        canvas.drawPath(rightBlock, blockPaint)
+        canvas.drawPath(
+            waterArea,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = 0xFF121824.toInt()
+            }
+        )
 
         // 3. Ambil rute perjalanan terakhir/aktif untuk kurva navigasi perspektif GTA VI
         val nonEmptyRoutes = allRoutes.filter { it.size >= 2 }
@@ -1259,46 +1273,96 @@ object OdoWidgetUpdater {
             }
             canvas.drawPath(buildSmoothAndroidPath(leftEdge), roadEdgeStroke)
             canvas.drawPath(buildSmoothAndroidPath(rightEdge), roadEdgeStroke)
+
+            // 5b. Gambar Blok Gedung 3D (fill-extrusion #222736, opacity 0.85) di kiri-kanan jalan
+            val bldgWallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = 0xD9222736.toInt()
+            }
+            val bldgRoofPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = 0xE6293042.toInt()
+            }
+            val bldgEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 0.8f * density
+                color = 0x553E465C
+            }
+            val buildingSpecs = listOf(
+                doubleArrayOf(-1.05, -0.46, 0.04, 0.26, 9.5),
+                doubleArrayOf(-1.10, -0.48, 0.44, 0.66, 8.0),
+                doubleArrayOf(0.46, 1.08, 0.08, 0.30, 10.5),
+                doubleArrayOf(0.48, 1.12, 0.46, 0.70, 8.5),
+                doubleArrayOf(-1.05, -0.44, 0.78, 0.96, 6.5)
+            )
+            for (spec in buildingSpecs) {
+                val u0 = spec[0]
+                val u1 = spec[1]
+                val v0 = spec[2]
+                val v1 = spec[3]
+                val hPx = (spec[4] * density).toFloat()
+                val idx0 = (v0 * (uvCurve.size - 1)).roundToInt().coerceIn(0, uvCurve.size - 1)
+                val idx1 = (v1 * (uvCurve.size - 1)).roundToInt().coerceIn(0, uvCurve.size - 1)
+                val roadU0 = uvCurve[idx0].first
+                val roadU1 = uvCurve[idx1].first
+
+                val basePts = listOf(
+                    projectGtaPerspective(roadU0 + u0, v0, w, h),
+                    projectGtaPerspective(roadU0 + u1, v0, w, h),
+                    projectGtaPerspective(roadU1 + u1, v1, w, h),
+                    projectGtaPerspective(roadU1 + u0, v1, w, h)
+                )
+                val roofPts = basePts.map { Pair(it.first, it.second - hPx) }
+
+                val wallPath = Path().apply {
+                    moveTo(basePts[0].first, basePts[0].second)
+                    lineTo(basePts[1].first, basePts[1].second)
+                    lineTo(basePts[2].first, basePts[2].second)
+                    lineTo(roofPts[2].first, roofPts[2].second)
+                    lineTo(roofPts[1].first, roofPts[1].second)
+                    lineTo(roofPts[0].first, roofPts[0].second)
+                    close()
+                }
+                canvas.drawPath(wallPath, bldgWallPaint)
+
+                val roofPath = Path().apply {
+                    moveTo(roofPts[0].first, roofPts[0].second)
+                    lineTo(roofPts[1].first, roofPts[1].second)
+                    lineTo(roofPts[2].first, roofPts[2].second)
+                    lineTo(roofPts[3].first, roofPts[3].second)
+                    close()
+                }
+                canvas.drawPath(roofPath, bldgRoofPaint)
+                canvas.drawPath(roofPath, bldgEdgePaint)
+            }
         }
 
-        // 6. Gambar Garis Rute GPS Neon Pink (2 Lapisan Stroke Solid Ringan — Tanpa BlurMaskFilter)
+        // 6. Gambar Garis Rute GPS Neon Pink (Layer glow bawah #FF2A9D 0.35 width 10.0 + Layer inti #FF66B8 width 4.5)
         val screenPts = uvCurve.map { uv -> projectGtaPerspective(uv.first, uv.second, w, h) }
         if (screenPts.size >= 2) {
             val routePath = buildSmoothAndroidPath(screenPts)
 
-            // Layer 1 (Outer Glow Ringan): Color(0x4DFF2A9D), strokeWidth: 9.0dp
+            // Layer glow bawah: lineColor "#FF2A9D", lineOpacity 0.35, lineWidth 10.0dp
             canvas.drawPath(
                 routePath,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 9.0f * density
+                    strokeWidth = 10.0f * density
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
-                    color = COLOR_PINK_OUTER
+                    color = 0x59FF2A9D
                 }
             )
 
-            // Layer 2 (Core Neon): Color(0xFFFF4DB2), strokeWidth: 4.0dp
+            // Layer inti atas: lineColor "#FF66B8", lineWidth 4.5dp
             canvas.drawPath(
                 routePath,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 4.0f * density
+                    strokeWidth = 4.5f * density
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
-                    color = COLOR_PINK_CORE
-                }
-            )
-
-            // Center Highlight (#FF75C3)
-            canvas.drawPath(
-                routePath,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 1.6f * density
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    color = COLOR_PINK_HIGHLIGHT
+                    color = 0xFFFF66B8.toInt()
                 }
             )
 

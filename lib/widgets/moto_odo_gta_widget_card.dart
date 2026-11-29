@@ -9,15 +9,19 @@ import 'odo_svg_icon.dart';
 import 'odo_wordmark.dart';
 
 /// Kartu Widget 4×2 (rasio target 2:1) reusable di bagian paling bawah Dashboard.
-/// - KIRI (50% = area 2×2): Nama motor / MOTO ODO, Total Odometer besar + km, Trip A satu baris,
-///   tepat TIGA ikon perawatan sejajar (Oli | Rem | Servis), dan tombol "+ Pasang Widget" ke Home Screen.
-/// - KANAN (50% = area 2×2): Peta Navigasi Jalan GTA VI (Perspektif Miring / Angled 3D GPS Navigation):
-///   - Sudut pandang miring ke depan (tilted/pitched perspective) fokus close-up ke jalan & rute perjalanan
-///     aktif/terakhir sehingga badan jalan terlihat lebar dari bawah mengarah ke atas.
-///   - Marker Posisi Motor (Panah ▲ putih dalam lingkaran hitam #111318) di bagian bawah-tengah.
-///   - Garis Rute GPS Neon Pink (#FF2A9D outer glow + #FF4DB2 core) tanpa MaskFilter.blur berat
-///     mengalir ke depan mengikuti lekukan jalan menuju Marker Tujuan (Titik Pink ● #FF4DB2) di bagian atas.
-///   - Indikator jarak di pojok kiri atas & kompas N bulat hitam-putih.
+/// - KIRI (50% = area 2×2):
+///   1. Header Brand: Ikon gunung kecil + teks MOTO ODO.
+///   2. Angka Odometer Utama (mis. 514,9 km) + sub-teks Trip A • 262,9 km (atau jarak trip aktif saat tracking ON).
+///   3. 3 Ikon Status Perawatan (1 Baris): Oli | Rem | Servis.
+///   4. Tombol Toggle Kapsul GPS ON / OFF (sinkron 100% dengan switch Auto Tracking di Dashboard atas & Home Screen Widget):
+///      - Saat OFF: Background gelap #232834, border tipis, titik abu-abu, teks "GPS OFF".
+///      - Saat ON: Background menyala #1E3A2F / aksen neon #FF2A9D, titik indikator menyala, teks "GPS ON • Merekam".
+///   5. Tombol "+ Pasang Widget" (hanya muncul di kartu preview Dashboard bawah untuk memicu requestPinWidget).
+/// - KANAN (50% = area 2×2): Peta Always-On 3D GTA VI Road View (Tilt 60°, Zoom Z16.5):
+///   - Baik saat GPS ON (live mengikuti arah motor) maupun saat OFF (standby menggunakan koordinat & bearing akhir trip terakhir),
+///     selalu menampilkan peta jalan 3D miring ala GTA VI lengkap dengan ekstrusi gedung 3D (#222736 opacity 0.85),
+///     badan jalan lebar (#2E3446 casing #3E465C), garis rute neon pink (#FF2A9D glow + #FF66B8 core),
+///     marker panah motor (▲) di bawah-tengah, titik pink tujuan (●) di ujung atas, teks jarak di kiri atas, dan kompas N.
 class MotoOdoGtaWidgetCard extends StatelessWidget {
   const MotoOdoGtaWidgetCard({
     super.key,
@@ -56,6 +60,11 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
     return AppColors.active;
   }
 
+  Future<void> _handleToggleGps() async {
+    final bool currentlyOn = state.isRunning || state.settings.autoTracking;
+    await state.toggleAutoTracking(!currentlyOn);
+  }
+
   Future<void> _handlePinWidget(BuildContext context) async {
     final bool pinned = await state.requestPinHomeWidget();
     if (!context.mounted) return;
@@ -73,6 +82,13 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: state,
+      builder: (BuildContext context, Widget? _) => _buildCard(context),
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     final bool miles = state.settings.useMiles;
     final String unit = miles ? 'mi' : 'km';
     final double displayOdo =
@@ -81,15 +97,21 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
       displayOdo,
       decimals: displayOdo >= 100000.0 ? 0 : 1,
     );
+
+    final bool gpsActive = state.isRunning || state.settings.autoTracking;
+    final double subDistanceMeters =
+        (state.isRunning && state.activeDistanceMeters > 0.0)
+            ? state.activeDistanceMeters
+            : state.tripAMeters;
     final String tripAStr = OdoFormatters.formatDistance(
-      state.tripAMeters,
+      subDistanceMeters,
       miles: miles,
       decimals: 1,
     );
 
     final List<MaintenanceItem> threeItems = state.widgetSummaryMaintenanceTiles;
 
-    // Pilih rute perjalanan terakhir (atau rute aktif jika sedang berjalan) sebagai jalur navigasi aktif GTA VI
+    // Pilih rute perjalanan terakhir (atau rute aktif jika sedang berjalan) untuk Always-On 3D GTA VI Road View
     List<List<double>> activeNavRoute = const <List<double>>[];
     String navRouteId = 'preview';
     double navDistanceMeters = 0.0;
@@ -110,11 +132,11 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
     }
 
     if (navDistanceMeters <= 0.0) {
-      double sumTrips = 0.0;
-      for (final TripRecord t in state.trips) {
-        sumTrips += t.distanceMeters;
+      if (state.trips.isNotEmpty && state.trips.first.distanceMeters > 0.0) {
+        navDistanceMeters = state.trips.first.distanceMeters;
+      } else {
+        navDistanceMeters = state.totalMeters > 0.0 ? state.totalMeters : 4540.0;
       }
-      navDistanceMeters = sumTrips > 0.0 ? sumTrips : state.totalMeters;
     }
 
     final List<List<double>> simplifiedNavRoute = activeNavRoute.length >= 2
@@ -125,8 +147,23 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
           )
         : const <List<double>>[];
 
+    // Hitung bearing kamera (mengikuti arah hadap/heading perjalanan saat GPS ON,
+    // atau arah segmen akhir trip terakhir saat GPS OFF)
+    double cameraBearingDeg = 0.0;
+    if (state.isRunning && state.headingDeg.isFinite && state.headingDeg != 0.0) {
+      cameraBearingDeg = state.headingDeg;
+    } else if (simplifiedNavRoute.length >= 2) {
+      final List<double> pA = simplifiedNavRoute[simplifiedNavRoute.length - 2];
+      final List<double> pB = simplifiedNavRoute.last;
+      final double dLon = pB[0] - pA[0];
+      final double dLat = pB[1] - pA[1];
+      if (dLon.abs() > 1e-7 || dLat.abs() > 1e-7) {
+        cameraBearingDeg = (math.atan2(dLon, dLat) * 180.0 / math.pi) % 360.0;
+      }
+    }
+
     final String distanceBadge = OdoFormatters.formatDistance(
-      navDistanceMeters > 0.0 ? navDistanceMeters : 4540.0,
+      navDistanceMeters,
       miles: miles,
       decimals: navDistanceMeters >= 100000.0 ? 1 : 2,
     );
@@ -142,8 +179,8 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
         final double textScale =
             MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
         final double targetHeight = math.max(
-          184.0,
-          (width * 0.54) * math.max(1.0, textScale * 0.92),
+          212.0,
+          (width * 0.60) * math.max(1.0, textScale * 0.94),
         );
 
         return Container(
@@ -156,7 +193,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // SISI KIRI (50% = Area 2×2): Brand + Odometer + Trip A + 3 Ikon (Oli, Rem, Servis) + Tombol Pasang Widget
+                // SISI KIRI (50% = Area 2×2): Header Brand + Odometer + Trip A + 3 Ikon + Tombol GPS ON/OFF + Pasang Widget
                 Expanded(
                   flex: 1,
                   child: Padding(
@@ -205,7 +242,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                   horizontal: true,
                                   fontSize: 11.5,
                                 ),
-                              const SizedBox(height: 4.0),
+                              const SizedBox(height: 3.0),
                               FittedBox(
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
@@ -216,7 +253,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                         text: odoValueStr,
                                         style: AppTypography.displayMedium
                                             .copyWith(
-                                          fontSize: 28.0,
+                                          fontSize: 27.0,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
@@ -244,9 +281,9 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 6.0),
+                        const SizedBox(height: 5.0),
 
-                        // Tepat TIGA ikon sejajar: Oli | Rem | Servis
+                        // 3 Ikon Status Perawatan (1 Baris): Oli | Rem | Servis
                         GestureDetector(
                           onTap: onTapLeft,
                           child: Row(
@@ -267,7 +304,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                       message:
                                           '${item.name}: ${item.statusText(state.totalKm, miles: miles)}',
                                       child: Container(
-                                        height: 34.0,
+                                        height: 31.0,
                                         decoration: BoxDecoration(
                                           color: AppColors.surface2,
                                           borderRadius:
@@ -282,7 +319,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                         child: Center(
                                           child: OdoSvgIcon(
                                             item.iconAsset,
-                                            size: 18.0,
+                                            size: 17.0,
                                             color: iconColor,
                                           ),
                                         ),
@@ -294,12 +331,76 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 6.0),
+                        const SizedBox(height: 5.0),
 
-                        // Tombol Pill Kontras Hijau/Teal "+ Pasang Widget" ke Home Screen
+                        // Tombol Toggle Kapsul GPS ON / OFF (tepat di bawah 3 ikon perawatan, sinkron 100%)
                         SizedBox(
                           width: double.infinity,
-                          height: 32.0,
+                          height: 29.0,
+                          child: Material(
+                            color: gpsActive
+                                ? const Color(0xFF1E3A2F)
+                                : const Color(0xFF232834),
+                            borderRadius: AppRadius.pillBorder,
+                            child: InkWell(
+                              onTap: _handleToggleGps,
+                              borderRadius: AppRadius.pillBorder,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10.0,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: AppRadius.pillBorder,
+                                  border: Border.all(
+                                    color: gpsActive
+                                        ? const Color(0x8CFF2A9D)
+                                        : const Color(0x2EF1F5F4),
+                                    width: 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: <Widget>[
+                                    Container(
+                                      width: 7.5,
+                                      height: 7.5,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: gpsActive
+                                            ? const Color(0xFFFF4DB2)
+                                            : AppColors.muted,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6.0),
+                                    Flexible(
+                                      child: Text(
+                                        gpsActive
+                                            ? 'GPS ON • Merekam'
+                                            : 'GPS OFF',
+                                        style:
+                                            AppTypography.labelSmall.copyWith(
+                                          color: gpsActive
+                                              ? AppColors.text
+                                              : AppColors.secondary,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 10.5,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 5.0),
+
+                        // Tombol "+ Pasang Widget" (hanya muncul di kartu preview Dashboard bawah)
+                        SizedBox(
+                          width: double.infinity,
+                          height: 29.0,
                           child: Material(
                             color: AppColors.primary,
                             borderRadius: AppRadius.pillBorder,
@@ -324,7 +425,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                   children: <Widget>[
                                     const Icon(
                                       Icons.add_to_home_screen_rounded,
-                                      size: 14.5,
+                                      size: 13.5,
                                       color: AppColors.text,
                                     ),
                                     const SizedBox(width: 5.0),
@@ -335,7 +436,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                                             AppTypography.labelSmall.copyWith(
                                           color: AppColors.text,
                                           fontWeight: FontWeight.w700,
-                                          fontSize: 11.0,
+                                          fontSize: 10.5,
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -352,12 +453,13 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                   ),
                 ),
 
-                // SISI KANAN (50% = Area 2×2): Peta Navigasi Jalan GTA VI (Perspektif Miring / Angled 3D GPS)
+                // SISI KANAN (50% = Area 2×2): Peta Always-On 3D GTA VI Road View (Tilt 60°, Zoom Z16.5)
                 Expanded(
                   flex: 1,
                   child: GtaAngledNavigationMinimap(
                     routePoints: simplifiedNavRoute,
                     distanceBadgeText: distanceBadge,
+                    cameraBearingDeg: cameraBearingDeg,
                     height: targetHeight - 24.0,
                     onTap: onTapRight,
                   ),
@@ -371,21 +473,25 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
   }
 }
 
-/// Peta Navigasi Jalan GTA VI (Perspektif Miring / Angled 3D GPS Minimap)
-/// - Ringan 60 FPS (Static RepaintBoundary + CustomPainter, tanpa MaskFilter.blur berat, tanpa MapController ganda).
-/// - Sudut pandang miring ke depan (tilted perspective) sehingga badan jalan terlihat lebar di bagian bawah
-///   (posisi motor) dan mengecil/mengarah ke depan menuju titik tujuan di bagian atas.
+/// Peta Always-On 3D GTA VI Road View (Perspektif Miring Tilt 60°, Zoom Z16.5)
+/// - Selalu menampilkan peta jalan 3D miring ala GTA VI baik saat GPS ON maupun saat GPS OFF (standby).
+/// - Dilengkapi ekstrusi blok gedung 3D (#222736, opacity 0.85) di kiri-kanan jalan,
+///   badan jalan lebar (#2E3446 dengan casing #3E465C), garis rute neon pink (#FF2A9D glow + #FF66B8 core),
+///   marker panah motor (▲) menghadap lurus ke atas di bawah-tengah, marker titik pink (●) di ujung atas,
+///   teks jarak di kiri atas, dan kompas N bulat hitam-putih.
 class GtaAngledNavigationMinimap extends StatelessWidget {
   const GtaAngledNavigationMinimap({
     super.key,
     required this.routePoints,
     required this.distanceBadgeText,
-    this.height = 160.0,
+    this.cameraBearingDeg = 0.0,
+    this.height = 188.0,
     this.onTap,
   });
 
   final List<List<double>> routePoints;
   final String distanceBadgeText;
+  final double cameraBearingDeg;
   final double height;
   final VoidCallback? onTap;
 
@@ -409,7 +515,7 @@ class GtaAngledNavigationMinimap extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
-              // Kanvas Perspektif 3D Miring (Road + Side Streets + Neon Pink Route + Markers)
+              // Kanvas Perspektif 3D Miring (Tilt 60°, Z16.5: 3D Buildings + Road + Side Streets + Neon Pink Route + Markers)
               IgnorePointer(
                 child: CustomPaint(
                   painter: _GtaAngledNavPainter(
@@ -418,7 +524,7 @@ class GtaAngledNavigationMinimap extends StatelessWidget {
                 ),
               ),
 
-              // Pojok Kiri Atas: Teks Jarak Tempuh dengan outline gelap halus (mis. 4,54 km)
+              // Pojok Kiri Atas: Teks Jarak Trip Aktif / Terakhir (mis. 4,54 km) dengan shadow hitam tipis
               Positioned(
                 top: 8.0,
                 left: 8.0,
@@ -449,7 +555,7 @@ class GtaAngledNavigationMinimap extends StatelessWidget {
                 ),
               ),
 
-              // Pojok Kanan Atas: Lingkaran kecil hitam dengan huruf N putih
+              // Pojok Kanan Atas: Lingkaran hitam kecil dengan huruf N putih
               Positioned(
                 top: 8.0,
                 right: 8.0,
@@ -493,22 +599,27 @@ class _GtaAngledNavPainter extends CustomPainter {
 
   final List<List<double>> routePoints;
 
+  // Palet Warna Persis gta_night.json (BAGIAN 1 & BAGIAN 2)
   static const Color _bgDark = Color(0xFF181C26);
-  static const Color _blockFill = Color(0xFF1E2330);
+  static const Color _parkGreen = Color(0xFF1B2626);
+  static const Color _waterDark = Color(0xFF121824);
+  static const Color _bldgWall3D = Color(0xD9222736); // #222736 opacity 0.85
+  static const Color _bldgRoof3D = Color(0xE6293042);
+  static const Color _bldgEdge3D = Color(0x553E465C);
   static const Color _roadBody = Color(0xFF2E3446);
   static const Color _roadEdge = Color(0xFF3E465C);
-  static const Color _pinkOuterGlow = Color(0x4DFF2A9D); // Opacity 30%, width 9.0 (Tanpa Blur!)
-  static const Color _pinkCoreNeon = Color(0xFFFF4DB2);  // Solid core, width 4.0
-  static const Color _pinkHighlight = Color(0xFFFF75C3);
+  static const Color _pinkOuterGlow = Color(0x59FF2A9D); // #FF2A9D opacity 35%, width 10.0
+  static const Color _pinkCoreNeon = Color(0xFFFF66B8);  // #FF66B8 solid core, width 4.5
+  static const Color _pinkEndDot = Color(0xFFFF4DB2);
   static const Color _markerBlack = Color(0xFF111318);
 
-  /// Proyeksi perspektif 3D miring ke depan (GTA VI Tilted Navigation View):
+  /// Proyeksi perspektif 3D miring ke depan (Camera Tilt 60°, Zoom Z16.5):
   /// - u in [-1..1]: posisi lateral jalan (kiri ke kanan)
   /// - v in [0..1]: jarak ke depan dari posisi motor di bawah (v=0) menuju titik tujuan di atas (v=1)
   Offset _projectPerspective(double u, double v, Size size) {
-    final double depthScale = 1.0 - 0.44 * v; // Mengecil ke arah horizon atas
+    final double depthScale = 1.0 - 0.46 * v; // Efek perspektif tilt 60°
     final double screenY =
-        size.height * (0.82 - 0.65 * math.pow(v.clamp(0.0, 1.15), 0.86));
+        size.height * (0.82 - 0.65 * math.pow(v.clamp(0.0, 1.15), 0.85));
     final double screenX =
         size.width * 0.50 + (u * size.width * 0.42 * depthScale);
     return Offset(screenX, screenY);
@@ -518,7 +629,6 @@ class _GtaAngledNavPainter extends CustomPainter {
   /// yang dirotasi mengikuti arah laju motor (heading-up).
   List<Offset> _buildNormalizedNavCurve() {
     if (routePoints.length >= 2) {
-      // Ambil segmen rute close-up (maks 28 titik) agar tikungan jalan terlihat jelas & halus
       final int count = math.min(routePoints.length, 28);
       final int startIdx = math.max(0, routePoints.length - count);
       final List<List<double>> slice = routePoints.sublist(startIdx);
@@ -533,7 +643,6 @@ class _GtaAngledNavPainter extends CustomPainter {
       final double chordLen = math.sqrt(dLon * dLon + dLat * dLat);
 
       if (chordLen > 1e-6) {
-        // Rotasi agar vektor start -> end mengarah vertikal ke depan (v dari 0 ke 1)
         final double dirX = dLon / chordLen;
         final double dirY = dLat / chordLen;
 
@@ -555,7 +664,6 @@ class _GtaAngledNavPainter extends CustomPainter {
         final List<Offset> normalized = <Offset>[];
         for (int i = 0; i < rawUv.length; i++) {
           final double t = i / math.max(1, rawUv.length - 1);
-          // Normalisasi simpangan lateral + sedikit kurva perspektif jalan raya GTA VI
           double u = (rawUv[i].dx / (maxAbsU * 1.35)).clamp(-0.62, 0.62);
           u = u * 0.72 + (0.24 * math.sin(t * math.pi * 1.15) + 0.16 * t);
           normalized.add(Offset(u.clamp(-0.65, 0.65), t));
@@ -564,7 +672,7 @@ class _GtaAngledNavPainter extends CustomPainter {
       }
     }
 
-    // Fallback kurva jalan raya perspektif GTA VI jika belum ada titik GPS
+    // Fallback kurva jalan raya 3D GTA VI saat belum ada titik GPS
     const int steps = 20;
     final List<Offset> fallback = <Offset>[];
     for (int i = 0; i <= steps; i++) {
@@ -580,7 +688,7 @@ class _GtaAngledNavPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
 
-    // 1. Latar peta gelap matte (#181C26)
+    // 1. Background / Lahan (#181C26)
     canvas.drawRect(
       Offset.zero & size,
       Paint()
@@ -588,34 +696,45 @@ class _GtaAngledNavPainter extends CustomPainter {
         ..color = _bgDark,
     );
 
-    // 2. Blok lahan / bangunan sekitar yang miring mengikuti perspektif jalan
-    final Paint blockPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = _blockFill;
-    final Path leftBlock = Path()
-      ..moveTo(0, size.height * 0.12)
-      ..lineTo(size.width * 0.28, size.height * 0.08)
-      ..lineTo(size.width * 0.16, size.height * 0.62)
-      ..lineTo(0, size.height * 0.68)
+    // 2. Area Taman (#1B2626) & Air (#121824) di kejauhan
+    final Path parkArea = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width * 0.36, 0)
+      ..lineTo(size.width * 0.24, size.height * 0.30)
+      ..lineTo(0, size.height * 0.34)
       ..close();
-    final Path rightBlock = Path()
-      ..moveTo(size.width * 0.74, size.height * 0.26)
-      ..lineTo(size.width, size.height * 0.22)
-      ..lineTo(size.width, size.height * 0.88)
-      ..lineTo(size.width * 0.66, size.height * 0.92)
+    canvas.drawPath(
+      parkArea,
+      Paint()
+        ..style = PaintingStyle.fill
+        ..color = _parkGreen,
+    );
+
+    final Path waterArea = Path()
+      ..moveTo(size.width * 0.76, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height * 0.24)
+      ..lineTo(size.width * 0.68, size.height * 0.16)
       ..close();
-    canvas.drawPath(leftBlock, blockPaint);
-    canvas.drawPath(rightBlock, blockPaint);
+    canvas.drawPath(
+      waterArea,
+      Paint()
+        ..style = PaintingStyle.fill
+        ..color = _waterDark,
+    );
 
     final List<Offset> uvCurve = _buildNormalizedNavCurve();
 
-    // 3. Gambar simpang / jalan cabang perspektif (Side Streets) dengan #2E3446 & tepi #3E465C
+    // 3. Gambar simpang / jalan cabang perspektif (Side Streets) dengan #2E3446 & casing #3E465C
     _drawSideStreets(canvas, size, uvCurve);
 
-    // 4. Gambar Badan Jalan Utama Perspektif 3D (Lebar di bagian bawah motor, menyempit ke arah atas)
+    // 4. Gambar Badan Jalan Utama Perspektif 3D (#2E3446 dengan casing #3E465C)
     _drawPerspectiveMainRoad(canvas, size, uvCurve);
 
-    // 5. Proyeksi titik-titik Garis Rute GPS Neon Pink di tengah badan jalan
+    // 5. Gambar Blok Gedung 3D (fill-extrusion #222736, opacity 0.85) di kiri-kanan jalan
+    _drawExtruded3DBuildings(canvas, size, uvCurve);
+
+    // 6. Proyeksi titik-titik Garis Rute GPS Neon Pink di tengah badan jalan
     final List<Offset> screenPts = uvCurve
         .map((Offset uv) => _projectPerspective(uv.dx, uv.dy, size))
         .toList(growable: false);
@@ -623,43 +742,29 @@ class _GtaAngledNavPainter extends CustomPainter {
     if (screenPts.length >= 2) {
       final Path routePath = _buildSmoothPath(screenPts);
 
-      // Layer 1 (Outer Glow Ringan — TANPA MaskFilter.blur agar 60 FPS):
-      // Color(0x4DFF2A9D) (opacity 30%), strokeWidth: 9.0
+      // Layer glow bawah: lineColor "#FF2A9D", lineOpacity 0.35, lineWidth 10.0
       canvas.drawPath(
         routePath,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 9.0
+          ..strokeWidth = 10.0
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
           ..color = _pinkOuterGlow,
       );
 
-      // Layer 2 (Core Neon):
-      // Color(0xFFFF4DB2), strokeWidth: 4.0
+      // Layer inti atas: lineColor "#FF66B8", lineWidth 4.5, lineCap round, lineJoin round
       canvas.drawPath(
         routePath,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 4.0
+          ..strokeWidth = 4.5
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
           ..color = _pinkCoreNeon,
       );
 
-      // Highlight tipis di tengah core neon (#FF75C3)
-      canvas.drawPath(
-        routePath,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..color = _pinkHighlight,
-      );
-
-      // 6. Marker Tujuan / Ujung Rute (Atas):
-      // Lingkaran pink solid (#FF4DB2) dengan border gelap tipis (#111318) di ujung atas garis rute
+      // 7. Di ujung atas jalur rute: Lingkaran pink solid (#FF4DB2) berbingkai hitam tipis (#111318)
       final Offset destPt = screenPts.last;
       canvas.drawCircle(
         destPt,
@@ -680,22 +785,82 @@ class _GtaAngledNavPainter extends CustomPainter {
         4.4,
         Paint()
           ..style = PaintingStyle.fill
-          ..color = _pinkCoreNeon,
+          ..color = _pinkEndDot,
       );
 
-      // 7. Marker Posisi Motor (Bawah-Tengah):
-      // Lingkaran hitam pekat (#111318) dengan ring tipis dan ikon panah putih (▲) menghadap ke atas/arah jalan
+      // 8. Di bagian bawah-tengah kotak peta: Lingkaran hitam (#111318) berisi panah putih (▲) menghadap lurus ke atas
       final Offset bikePt = screenPts.first;
-      double headingAngleRad = -math.pi / 2.0; // Default menghadap lurus ke atas
-      for (int i = 1; i < screenPts.length; i++) {
-        final double dx = screenPts[i].dx - bikePt.dx;
-        final double dy = screenPts[i].dy - bikePt.dy;
-        if (dx * dx + dy * dy >= 18.0) {
-          headingAngleRad = math.atan2(dy, dx);
-          break;
-        }
-      }
-      _drawMotorcycleArrowMarker(canvas, bikePt, headingAngleRad);
+      _drawMotorcycleArrowMarker(canvas, bikePt, -math.pi / 2.0);
+    }
+  }
+
+  /// Merender blok-blok bangunan 3D (fill-extrusion #222736, opacity 0.85) di kiri & kanan jalan raya
+  void _drawExtruded3DBuildings(
+    Canvas canvas,
+    Size size,
+    List<Offset> uvCurve,
+  ) {
+    final Paint wallPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = _bldgWall3D;
+    final Paint roofPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = _bldgRoof3D;
+    final Paint edgePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = _bldgEdge3D;
+
+    // Spesifikasi footprint gedung di kiri & kanan koridor jalan (uMin, uMax, vMin, vMax, heightPx)
+    const List<(double, double, double, double, double)> buildingSpecs =
+        <(double, double, double, double, double)>[
+      (-1.05, -0.46, 0.04, 0.26, 9.5),
+      (-1.10, -0.48, 0.44, 0.66, 8.0),
+      (0.46, 1.08, 0.08, 0.30, 10.5),
+      (0.48, 1.12, 0.46, 0.70, 8.5),
+      (-1.05, -0.44, 0.78, 0.96, 6.5),
+    ];
+
+    for (final (double u0, double u1, double v0, double v1, double hPx)
+        in buildingSpecs) {
+      final int idx0 =
+          ((v0 * (uvCurve.length - 1)).round()).clamp(0, uvCurve.length - 1);
+      final int idx1 =
+          ((v1 * (uvCurve.length - 1)).round()).clamp(0, uvCurve.length - 1);
+      final double roadU0 = uvCurve[idx0].dx;
+      final double roadU1 = uvCurve[idx1].dx;
+
+      final List<Offset> basePts = <Offset>[
+        _projectPerspective(roadU0 + u0, v0, size),
+        _projectPerspective(roadU0 + u1, v0, size),
+        _projectPerspective(roadU1 + u1, v1, size),
+        _projectPerspective(roadU1 + u0, v1, size),
+      ];
+
+      final List<Offset> roofPts = basePts
+          .map((Offset p) => p.translate(0.0, -hPx))
+          .toList(growable: false);
+
+      // Dinding samping 3D (extrusion walls)
+      final Path wallPath = Path()
+        ..moveTo(basePts[0].dx, basePts[0].dy)
+        ..lineTo(basePts[1].dx, basePts[1].dy)
+        ..lineTo(basePts[2].dx, basePts[2].dy)
+        ..lineTo(roofPts[2].dx, roofPts[2].dy)
+        ..lineTo(roofPts[1].dx, roofPts[1].dy)
+        ..lineTo(roofPts[0].dx, roofPts[0].dy)
+        ..close();
+      canvas.drawPath(wallPath, wallPaint);
+
+      // Atap gedung 3D
+      final Path roofPath = Path()
+        ..moveTo(roofPts[0].dx, roofPts[0].dy)
+        ..lineTo(roofPts[1].dx, roofPts[1].dy)
+        ..lineTo(roofPts[2].dx, roofPts[2].dy)
+        ..lineTo(roofPts[3].dx, roofPts[3].dy)
+        ..close();
+      canvas.drawPath(roofPath, roofPaint);
+      canvas.drawPath(roofPath, edgePaint);
     }
   }
 
@@ -705,14 +870,30 @@ class _GtaAngledNavPainter extends CustomPainter {
 
     final List<List<Offset>> branches = <List<Offset>>[
       <Offset>[
-        _projectPerspective(mid1.dx - 1.35, (mid1.dy - 0.08).clamp(0.0, 1.0), size),
+        _projectPerspective(
+          mid1.dx - 1.35,
+          (mid1.dy - 0.08).clamp(0.0, 1.0),
+          size,
+        ),
         _projectPerspective(mid1.dx, mid1.dy, size),
-        _projectPerspective(mid1.dx + 1.35, (mid1.dy + 0.08).clamp(0.0, 1.0), size),
+        _projectPerspective(
+          mid1.dx + 1.35,
+          (mid1.dy + 0.08).clamp(0.0, 1.0),
+          size,
+        ),
       ],
       <Offset>[
-        _projectPerspective(mid2.dx - 1.40, (mid2.dy + 0.05).clamp(0.0, 1.0), size),
+        _projectPerspective(
+          mid2.dx - 1.40,
+          (mid2.dy + 0.05).clamp(0.0, 1.0),
+          size,
+        ),
         _projectPerspective(mid2.dx, mid2.dy, size),
-        _projectPerspective(mid2.dx + 1.30, (mid2.dy - 0.06).clamp(0.0, 1.0), size),
+        _projectPerspective(
+          mid2.dx + 1.30,
+          (mid2.dy - 0.06).clamp(0.0, 1.0),
+          size,
+        ),
       ],
     ];
 
@@ -740,10 +921,11 @@ class _GtaAngledNavPainter extends CustomPainter {
   void _drawPerspectiveMainRoad(Canvas canvas, Size size, List<Offset> uvCurve) {
     if (uvCurve.length < 2) return;
 
-    // Ekstensi sedikit di bawah motor (v = -0.18) dan di atas tujuan (v = 1.14)
-    // agar badan jalan menembus tepi bawah hingga tepi atas frame seperti minimap GPS GTA VI
     final List<Offset> extendedUv = <Offset>[
-      Offset(uvCurve.first.dx - (uvCurve[1].dx - uvCurve.first.dx) * 1.8, -0.22),
+      Offset(
+        uvCurve.first.dx - (uvCurve[1].dx - uvCurve.first.dx) * 1.8,
+        -0.22,
+      ),
       ...uvCurve,
       Offset(
         uvCurve.last.dx +
@@ -757,13 +939,13 @@ class _GtaAngledNavPainter extends CustomPainter {
 
     for (int i = 0; i < extendedUv.length; i++) {
       final Offset uv = extendedUv[i];
-      // Lebar jalan dalam koordinat u: lebar di bawah, sedikit meruncing ke atas
       const double roadHalfWidthU = 0.27;
       leftEdge.add(_projectPerspective(uv.dx - roadHalfWidthU, uv.dy, size));
       rightEdge.add(_projectPerspective(uv.dx + roadHalfWidthU, uv.dy, size));
     }
 
-    final Path roadPolygon = Path()..moveTo(leftEdge.first.dx, leftEdge.first.dy);
+    final Path roadPolygon = Path()
+      ..moveTo(leftEdge.first.dx, leftEdge.first.dy);
     for (int i = 1; i < leftEdge.length; i++) {
       roadPolygon.lineTo(leftEdge[i].dx, leftEdge[i].dy);
     }
@@ -799,7 +981,6 @@ class _GtaAngledNavPainter extends CustomPainter {
   ) {
     const double radius = 10.5;
 
-    // Bayangan tipis di bawah marker motor
     canvas.drawCircle(
       center.translate(0, 1.5),
       radius + 1.2,
@@ -808,7 +989,6 @@ class _GtaAngledNavPainter extends CustomPainter {
         ..color = const Color(0x66000000),
     );
 
-    // Lingkaran hitam pekat (#111318)
     canvas.drawCircle(
       center,
       radius,
@@ -817,7 +997,6 @@ class _GtaAngledNavPainter extends CustomPainter {
         ..color = _markerBlack,
     );
 
-    // Ring tipis di sekeliling lingkaran hitam
     canvas.drawCircle(
       center,
       radius,
@@ -827,7 +1006,6 @@ class _GtaAngledNavPainter extends CustomPainter {
         ..color = const Color(0xD9F1F5F4),
     );
 
-    // Ikon panah navigasi putih (▲) menghadap ke atas/arah jalan
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(angleRad + math.pi / 2.0);

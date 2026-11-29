@@ -531,6 +531,7 @@ void main() {
 
       expect(find.byType(MotoOdoGtaWidgetCard), findsOneWidget);
       expect(find.byType(GtaAngledNavigationMinimap), findsOneWidget);
+      expect(find.text('GPS ON • Merekam'), findsOneWidget);
       expect(find.text('Pasang Widget'), findsOneWidget);
       expect(find.textContaining('Trip A'), findsWidgets);
 
@@ -540,6 +541,13 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
+
+      // Uji tombol kapsul GPS ON / OFF di dalam Widget 4x2 sinkron dengan Auto Tracking
+      await tester.tap(find.text('GPS ON • Merekam'));
+      await tester.pumpAndSettle();
+      expect(state.settings.autoTracking, isFalse);
+      expect(find.text('GPS OFF'), findsOneWidget);
+
       await tester.tap(find.text('Pasang Widget'));
       await tester.pump();
       expect(pinRequested, isTrue);
