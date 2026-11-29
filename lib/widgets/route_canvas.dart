@@ -370,73 +370,53 @@ class _RouteCanvasState extends State<RouteCanvas>
 
               final DarkMapViewport activeViewport = _viewport!;
 
-              return GestureDetector(
-                behavior: HitTestBehavior.deferToChild,
-                onScaleStart: widget.interactive
-                    ? (ScaleStartDetails details) {
-                        _cameraAnimCtrl.stop();
-                        _gestureStartZoom = activeViewport.zoom;
-                        _lastFocalPoint = details.focalPoint;
-                      }
-                    : null,
-                onScaleUpdate: widget.interactive
-                    ? (ScaleUpdateDetails details) {
-                        setState(() {
-                          _userPannedAway = true;
-                          DarkMapViewport next = activeViewport;
-                          if (_lastFocalPoint != null) {
-                            final Offset delta =
-                                details.focalPoint - _lastFocalPoint!;
-                            next = next.panByPixels(delta);
-                          }
-                          _lastFocalPoint = details.focalPoint;
-                          if ((details.scale - 1.0).abs() > 0.015) {
-                            final double zDelta =
-                                math.log(details.scale) / math.ln2;
-                            next = next.copyWith(
-                              zoom: _gestureStartZoom + zDelta,
-                            );
-                          }
-                          _viewport = next;
-                        });
-                      }
-                    : null,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: <Widget>[
-                    // LAYER 1 (RepaintBoundary): GTA VI Vector Map Base Layer (Water, Parks, 3D Buildings, Smooth Vector Roads)
-                    RepaintBoundary(
-                      child: ListenableBuilder(
-                        listenable: DarkMapTileProvider.instance,
-                        builder: (BuildContext context, Widget? _) {
-                          return CustomPaint(
+              final Widget mapStack = Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  // LAYER 1 (RepaintBoundary): GTA VI Vector Map Base Layer
+                  // Saat non-interaktif (mini-map Dashboard), tidak berlangganan stream tile live agar 60 FPS ringan!
+                  RepaintBoundary(
+                    child: widget.interactive
+                        ? ListenableBuilder(
+                            listenable: DarkMapTileProvider.instance,
+                            builder: (BuildContext context, Widget? _) {
+                              return CustomPaint(
+                                painter: _GtaVectorBaseMapPainter(
+                                  viewport: activeViewport,
+                                  mapMode: _mapMode,
+                                  tileProvider: DarkMapTileProvider.instance,
+                                  staticCanvasOnly: false,
+                                ),
+                              );
+                            },
+                          )
+                        : CustomPaint(
                             painter: _GtaVectorBaseMapPainter(
                               viewport: activeViewport,
                               mapMode: _mapMode,
                               tileProvider: DarkMapTileProvider.instance,
+                              staticCanvasOnly: true,
                             ),
-                          );
-                        },
-                      ),
-                    ),
+                          ),
+                  ),
 
-                    // LAYER 2 (RepaintBoundary): GTA VI Neon Pink GPS Line & Anti-Clutter Markers
-                    RepaintBoundary(
-                      child: CustomPaint(
-                        painter: _GtaRouteOverlayPainter(
-                          entries: entries,
-                          selectedRouteId: widget.selectedRouteId,
-                          speedProfile: _speedProfile,
-                          viewport: activeViewport,
-                          mapMode: _mapMode,
-                          overlayStyle: overlay,
-                          showTripMarkers: _showTripMarkers,
-                          miniMap: !widget.interactive,
-                          headingDeg: widget.headingDeg,
-                          activeProgressFraction: widget.activeProgressFraction,
-                        ),
+                  // LAYER 2 (RepaintBoundary): GTA VI Neon Pink GPS Line & Anti-Clutter Markers
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _GtaRouteOverlayPainter(
+                        entries: entries,
+                        selectedRouteId: widget.selectedRouteId,
+                        speedProfile: _speedProfile,
+                        viewport: activeViewport,
+                        mapMode: _mapMode,
+                        overlayStyle: overlay,
+                        showTripMarkers: _showTripMarkers,
+                        miniMap: !widget.interactive,
+                        headingDeg: widget.headingDeg,
+                        activeProgressFraction: widget.activeProgressFraction,
                       ),
                     ),
+                  ),
 
                     // Kompas N bulat hitam-putih ala GTA VI di kanan atas untuk Mini-Map non-interaktif
                     if (!widget.interactive)
@@ -876,7 +856,40 @@ class _RouteCanvasState extends State<RouteCanvas>
                       ),
                     ],
                   ],
-                ),
+                );
+
+              if (!widget.interactive) {
+                return IgnorePointer(child: mapStack);
+              }
+
+              return GestureDetector(
+                behavior: HitTestBehavior.deferToChild,
+                onScaleStart: (ScaleStartDetails details) {
+                  _cameraAnimCtrl.stop();
+                  _gestureStartZoom = activeViewport.zoom;
+                  _lastFocalPoint = details.focalPoint;
+                },
+                onScaleUpdate: (ScaleUpdateDetails details) {
+                  setState(() {
+                    _userPannedAway = true;
+                    DarkMapViewport next = activeViewport;
+                    if (_lastFocalPoint != null) {
+                      final Offset delta =
+                          details.focalPoint - _lastFocalPoint!;
+                      next = next.panByPixels(delta);
+                    }
+                    _lastFocalPoint = details.focalPoint;
+                    if ((details.scale - 1.0).abs() > 0.015) {
+                      final double zDelta =
+                          math.log(details.scale) / math.ln2;
+                      next = next.copyWith(
+                        zoom: _gestureStartZoom + zDelta,
+                      );
+                    }
+                    _viewport = next;
+                  });
+                },
+                child: mapStack,
               );
             },
           );
@@ -1079,11 +1092,13 @@ class _GtaVectorBaseMapPainter extends CustomPainter {
     required this.viewport,
     required this.mapMode,
     required this.tileProvider,
+    this.staticCanvasOnly = false,
   });
 
   final DarkMapViewport viewport;
   final DarkMapMode mapMode;
   final DarkMapTileProvider tileProvider;
+  final bool staticCanvasOnly;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1097,9 +1112,10 @@ class _GtaVectorBaseMapPainter extends CustomPainter {
     // 1. Background / Land Matte Bersih (Bebas burik!)
     canvas.drawRect(Offset.zero & size, Paint()..color = bgColor);
 
-    final bool renderVectorTiles = mapMode == DarkMapMode.minimalistDark ||
-        mapMode == DarkMapMode.dayWarm ||
-        mapMode == DarkMapMode.speedHeatmap;
+    final bool renderVectorTiles = !staticCanvasOnly &&
+        (mapMode == DarkMapMode.minimalistDark ||
+            mapMode == DarkMapMode.dayWarm ||
+            mapMode == DarkMapMode.speedHeatmap);
 
     // Terapkan perspektif miring 2.5D/3D halus ala minimap GTA VI pada layer bangunan & jalan
     final double tiltRad =

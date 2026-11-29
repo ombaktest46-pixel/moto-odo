@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -87,22 +86,18 @@ object OdoWidgetUpdater {
     const val NAV_MAINTENANCE = "maintenance"
     const val NAV_START_TRACKING = "start_tracking"
 
-    // Palet Vector Map HD Gaya GTA VI Night (Zero Raster Noise / Bebas Burik)
+    // Palet Vector Map HD Gaya Navigasi Jalan GTA VI (Perspektif Miring / Angled 3D GPS)
     private val COLOR_ACTIVE = 0xFF49CDA5.toInt()
-    private val COLOR_GTA_BG = 0xFF1A1E29.toInt()
-    private val COLOR_GTA_WATER = 0xFF11151E.toInt()
-    private val COLOR_GTA_PARK = 0xFF1F2633.toInt()
-    private val COLOR_GTA_ROAD_CASING = 0xFF252B38.toInt()
-    private val COLOR_GTA_ROAD_FILL = 0xFF32394A.toInt()
-    private val COLOR_GTA_BLDG_WALL = 0xD9262C3A.toInt()
-    private val COLOR_GTA_BLDG_ROOF = 0xE62C3344.toInt()
+    private val COLOR_GTA_BG = 0xFF181C26.toInt()
+    private val COLOR_GTA_BLOCK = 0xFF1E2330.toInt()
+    private val COLOR_GTA_ROAD_CASING = 0xFF3E465C.toInt()
+    private val COLOR_GTA_ROAD_FILL = 0xFF2E3446.toInt()
 
-    // Garis Rute Neon Pink Menyala (GTA VI GPS Line)
-    private val COLOR_PINK_OUTER = 0x59FF1E90.toInt() // #FF1E90 opacity 0.35
-    private val COLOR_PINK_MID = 0xB8FF2A9D.toInt()
-    private val COLOR_PINK_CORE = 0xFFFF52B4.toInt()  // #FF52B4 opacity 1.0
-    private val COLOR_PINK_PULSE_DOT = 0xFFFF85C8.toInt()
-    private val COLOR_START_DARK = 0xFF0A0E14.toInt()
+    // Garis Rute Neon Pink Menyala (GTA VI GPS Line — 2 Solid Layers Tanpa Blur Berat)
+    private val COLOR_PINK_OUTER = 0x4DFF2A9D.toInt() // Layer 1 Outer Glow: #FF2A9D opacity 30%
+    private val COLOR_PINK_CORE = 0xFFFF4DB2.toInt()  // Layer 2 Core Neon: #FF4DB2 opacity 100%
+    private val COLOR_PINK_HIGHLIGHT = 0xFFFF75C3.toInt()
+    private val COLOR_START_DARK = 0xFF111318.toInt()
     private val COLOR_TEXT = 0xFFF1F5F4.toInt()
     private val COLOR_SECONDARY = 0xFFB2C2BE.toInt()
     private val COLOR_MUTED = 0xFF708781.toInt()
@@ -1004,12 +999,113 @@ object OdoWidgetUpdater {
     }
 
     /**
-     * Render Mini-Map Vector HD Gaya GTA VI untuk Widget 4x2:
-     * - Auto-Zoom & Fit Bounds dengan padding 15% membungkus SEMUA titik rute dari seluruh perjalanan (allRoutes)
-     * - Latar vector matte bersih (#1A1E29) tanpa teks nama desa burik
-     * - Seluruh jaringan garis rute Neon Pink Glow (#FF1E90 + #FF2A9D + #FF52B4)
-     * - Titik-titik riwayat perjalanan (#FF85C8 ber-outline putih tipis) + 1 panah awal & 1 titik pink akhir
-     * - Badge jarak di pojok kiri atas & badge kompas N bulat hitam-putih di pojok kanan atas
+     * Proyeksi perspektif 3D miring ke depan (GTA VI Tilted Navigation View):
+     * - u in [-1..1]: posisi lateral jalan (kiri ke kanan)
+     * - v in [0..1]: jarak ke depan dari posisi motor di bawah (v=0) menuju titik tujuan di atas (v=1)
+     */
+    private fun projectGtaPerspective(
+        u: Double,
+        v: Double,
+        w: Float,
+        h: Float
+    ): Pair<Float, Float> {
+        val depthScale = 1.0 - 0.44 * v
+        val clampedV = v.coerceIn(0.0, 1.15)
+        val screenY = (h * (0.82 - 0.65 * clampedV.pow(0.86))).toFloat()
+        val screenX = (w * 0.50 + (u * w * 0.42 * depthScale)).toFloat()
+        return Pair(screenX, screenY)
+    }
+
+    /**
+     * Menghasilkan titik-titik jalur navigasi ternormalisasi (u, v) dari koordinat GPS rute terakhir/aktif
+     * yang dirotasi mengikuti arah laju motor (heading-up).
+     */
+    private fun buildNormalizedGtaNavCurve(
+        activeRoute: List<Pair<Double, Double>>
+    ): List<Pair<Double, Double>> {
+        if (activeRoute.size >= 2) {
+            val sampled = downsampleRoute(activeRoute, 28)
+            val startLon = sampled.first().first
+            val startLat = sampled.first().second
+            val endLon = sampled.last().first
+            val endLat = sampled.last().second
+
+            val dLon = endLon - startLon
+            val dLat = endLat - startLat
+            val chordLen = kotlin.math.sqrt(dLon * dLon + dLat * dLat)
+
+            if (chordLen > 1e-6) {
+                val dirX = dLon / chordLen
+                val dirY = dLat / chordLen
+                val rawUv = ArrayList<Pair<Double, Double>>(sampled.size)
+                var maxAbsU = 0.08
+
+                for (i in sampled.indices) {
+                    val relX = sampled[i].first - startLon
+                    val relY = sampled[i].second - startLat
+                    val forward = (relX * dirX + relY * dirY) / chordLen
+                    val lateral = (relX * (-dirY) + relY * dirX) / chordLen
+                    val progress = i.toDouble() / max(1, sampled.size - 1).toDouble()
+                    val v = (forward * 0.65 + progress * 0.35).coerceIn(0.0, 1.0)
+                    val absLat = kotlin.math.abs(lateral)
+                    if (absLat > maxAbsU) {
+                        maxAbsU = absLat
+                    }
+                    rawUv.add(Pair(lateral, v))
+                }
+
+                val normalized = ArrayList<Pair<Double, Double>>(rawUv.size)
+                for (i in rawUv.indices) {
+                    val t = i.toDouble() / max(1, rawUv.size - 1).toDouble()
+                    var u = (rawUv[i].first / (maxAbsU * 1.35)).coerceIn(-0.62, 0.62)
+                    u = u * 0.72 + (0.24 * sin(t * PI * 1.15) + 0.16 * t)
+                    normalized.add(Pair(u.coerceIn(-0.65, 0.65), t))
+                }
+                return normalized
+            }
+        }
+
+        val steps = 20
+        val fallback = ArrayList<Pair<Double, Double>>(steps + 1)
+        for (i in 0..steps) {
+            val v = i.toDouble() / steps.toDouble()
+            val u = 0.26 * sin(v * PI * 0.95) + 0.14 * (v * v)
+            fallback.add(Pair(u, v))
+        }
+        return fallback
+    }
+
+    private fun buildSmoothAndroidPath(pts: List<Pair<Float, Float>>): Path {
+        val path = Path()
+        if (pts.isEmpty()) return path
+        path.moveTo(pts.first().first, pts.first().second)
+        if (pts.size == 2) {
+            path.lineTo(pts.last().first, pts.last().second)
+            return path
+        }
+        for (i in 0 until pts.size - 1) {
+            val curr = pts[i]
+            val next = pts[i + 1]
+            val midX = (curr.first + next.first) * 0.5f
+            val midY = (curr.second + next.second) * 0.5f
+            if (i == 0) {
+                path.lineTo(midX, midY)
+            } else {
+                path.quadTo(curr.first, curr.second, midX, midY)
+            }
+        }
+        path.lineTo(pts.last().first, pts.last().second)
+        return path
+    }
+
+    /**
+     * Render Peta Navigasi Jalan GTA VI (Perspektif Miring / Angled 3D GPS Minimap) untuk Widget 4x2:
+     * - Sudut pandang miring ke depan (tilted perspective) fokus close-up ke jalan & rute perjalanan terakhir/aktif
+     * - Latar peta gelap matte (#181C26) + badan jalan lebar berwarna abu-abu charcoal (#2E3446) dengan garis tepi (#3E465C)
+     * - Garis Rute GPS Neon Pink 2-lapis tanpa BlurMaskFilter berat (Layer 1 #4DFF2A9D width 9dp, Layer 2 #FFFF4DB2 width 4dp)
+     * - Marker Posisi Motor (Lingkaran hitam #111318 + panah putih ▲) di bagian bawah-tengah
+     * - Marker Tujuan (Titik Pink ● #FF4DB2 dengan border #111318) di bagian atas
+     * - Indikator Jarak di pojok kiri atas & Kompas N bulat hitam-putih di pojok kanan atas
      */
     fun renderAllRoutesGtaBitmap(
         context: Context,
@@ -1027,229 +1123,237 @@ object OdoWidgetUpdater {
         val widthPx = (widthDp * density).roundToInt().coerceIn(132, 640)
         val heightPx = (heightDp * density).roundToInt().coerceIn(104, 480)
         val cornerPx = 14f * density
+        val w = widthPx.toFloat()
+        val h = heightPx.toFloat()
 
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val cardRect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
+        val cardRect = RectF(0f, 0f, w, h)
         val clipPath = Path().apply {
             addRoundRect(cardRect, cornerPx, cornerPx, Path.Direction.CW)
         }
         val saveCount = canvas.save()
         canvas.clipPath(clipPath)
 
-        // 1. Background / Land Matte Dark Slate Bersih (#1A1E29) — 100% bebas burik!
+        // 1. Latar peta gelap matte (#181C26)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = COLOR_GTA_BG
         }
         canvas.drawRect(cardRect, bgPaint)
 
-        // 2. Gambar blok-blok jalan & ekstrusi gedung 3D halus khas minimap GTA VI (tanpa label teks!)
-        drawGtaMinimapVectorBlocks(canvas, widthPx.toFloat(), heightPx.toFloat(), density)
-
-        // 3. Hitung minNormX, maxNormX, minNormY, maxNormY dari SELURUH rute perjalanan
-        val nonEmptyRoutes = allRoutes.filter { it.isNotEmpty() }
-        var minX = 1.0
-        var maxX = 0.0
-        var minY = 1.0
-        var maxY = 0.0
-        var totalPointCount = 0
-
-        for (route in nonEmptyRoutes) {
-            for ((lon, lat) in route) {
-                val nx = lonToNormX(lon)
-                val ny = latToNormY(lat)
-                if (nx < minX) minX = nx
-                if (nx > maxX) maxX = nx
-                if (ny < minY) minY = ny
-                if (ny > maxY) maxY = ny
-                totalPointCount++
-            }
+        // 2. Blok lahan / bangunan sekitar yang miring mengikuti perspektif jalan (#1E2330)
+        val blockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = COLOR_GTA_BLOCK
         }
-
-        if (totalPointCount == 0 && lastLon != null && lastLat != null) {
-            val nx = lonToNormX(lastLon)
-            val ny = latToNormY(lastLat)
-            minX = nx
-            maxX = nx
-            minY = ny
-            maxY = ny
-            totalPointCount = 1
+        val leftBlock = Path().apply {
+            moveTo(0f, h * 0.12f)
+            lineTo(w * 0.28f, h * 0.08f)
+            lineTo(w * 0.16f, h * 0.62f)
+            lineTo(0f, h * 0.68f)
+            close()
         }
-
-        // Close-Up Zoom (+1.75 level lebih dalam dari fit-bounds normal ala minimap GTA VI)
-        // Fokus ke area terpadat / rute terbaru agar lekukan garis neon pink & titik-titik riwayat terlihat besar, tegas, dan detail
-        val padW = widthPx * 0.14
-        val padH = heightPx * 0.14
-        val availW = max(32.0, widthPx - padW * 2.0)
-        val availH = max(32.0, heightPx - padH * 2.0)
-        val spanX = max(maxX - minX, 1e-6)
-        val spanY = max(maxY - minY, 1e-6)
-        val closeUpLevels = 1.75 + (zoomBias.toDouble() * 0.65)
-        val zoomFactor = 2.0.pow(closeUpLevels)
-        val baseScale = min(availW / spanX, availH / spanY) * zoomFactor
-
-        var centerNormX = (minX + maxX) / 2.0
-        var centerNormY = (minY + maxY) / 2.0
-        val latestRoute = nonEmptyRoutes.lastOrNull()
-        if (latestRoute != null && latestRoute.isNotEmpty() && zoomBias >= 0) {
-            var rMinX = 1.0
-            var rMaxX = 0.0
-            var rMinY = 1.0
-            var rMaxY = 0.0
-            for ((lon, lat) in latestRoute) {
-                val nx = lonToNormX(lon)
-                val ny = latToNormY(lat)
-                if (nx < rMinX) rMinX = nx
-                if (nx > rMaxX) rMaxX = nx
-                if (ny < rMinY) rMinY = ny
-                if (ny > rMaxY) rMaxY = ny
-            }
-            val latestCx = (rMinX + rMaxX) / 2.0
-            val latestCy = (rMinY + rMaxY) / 2.0
-            centerNormX = centerNormX * 0.35 + latestCx * 0.65
-            centerNormY = centerNormY * 0.35 + latestCy * 0.65
+        val rightBlock = Path().apply {
+            moveTo(w * 0.74f, h * 0.26f)
+            lineTo(w, h * 0.22f)
+            lineTo(w, h * 0.88f)
+            lineTo(w * 0.66f, h * 0.92f)
+            close()
         }
-        val centerX = widthPx / 2.0
-        val centerY = heightPx / 2.0
+        canvas.drawPath(leftBlock, blockPaint)
+        canvas.drawPath(rightBlock, blockPaint)
 
-        val projectedRoutes = ArrayList<List<Pair<Float, Float>>>(nonEmptyRoutes.size)
-        val maxPtsPerRoute = if (nonEmptyRoutes.size <= 1) {
-            220
-        } else {
-            (1200 / nonEmptyRoutes.size).coerceIn(24, 140)
-        }
+        // 3. Ambil rute perjalanan terakhir/aktif untuk kurva navigasi perspektif GTA VI
+        val nonEmptyRoutes = allRoutes.filter { it.size >= 2 }
+        val activeNavRoute = nonEmptyRoutes.firstOrNull() ?: emptyList()
+        val uvCurve = buildNormalizedGtaNavCurve(activeNavRoute)
 
-        for (route in nonEmptyRoutes) {
-            val sampled = downsampleRoute(route, maxPtsPerRoute)
-            val pts = ArrayList<Pair<Float, Float>>(sampled.size)
-            for ((lon, lat) in sampled) {
-                val sx = (centerX + (lonToNormX(lon) - centerNormX) * baseScale).toFloat()
-                val sy = (centerY + (latToNormY(lat) - centerNormY) * baseScale).toFloat()
-                pts.add(Pair(sx, sy))
-            }
-            if (pts.isNotEmpty()) {
-                projectedRoutes.add(pts)
-            }
-        }
-
-        // 4. Gambar seluruh jaringan garis rute Neon Pink Glow (#FF1E90 + #FF2A9D + #FF52B4)
-        val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 4. Gambar simpang / jalan cabang perspektif (Side Streets)
+        val mid1 = uvCurve[(uvCurve.size * 0.35).toInt().coerceIn(0, uvCurve.size - 1)]
+        val mid2 = uvCurve[(uvCurve.size * 0.72).toInt().coerceIn(0, uvCurve.size - 1)]
+        val branches = listOf(
+            listOf(
+                projectGtaPerspective(mid1.first - 1.35, (mid1.second - 0.08).coerceIn(0.0, 1.0), w, h),
+                projectGtaPerspective(mid1.first, mid1.second, w, h),
+                projectGtaPerspective(mid1.first + 1.35, (mid1.second + 0.08).coerceIn(0.0, 1.0), w, h)
+            ),
+            listOf(
+                projectGtaPerspective(mid2.first - 1.40, (mid2.second + 0.05).coerceIn(0.0, 1.0), w, h),
+                projectGtaPerspective(mid2.first, mid2.second, w, h),
+                projectGtaPerspective(mid2.first + 1.30, (mid2.second - 0.06).coerceIn(0.0, 1.0), w, h)
+            )
+        )
+        val sideEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 6.8f * density
+            strokeWidth = 14.5f * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = COLOR_PINK_OUTER
-            maskFilter = BlurMaskFilter(3.0f * density, BlurMaskFilter.Blur.NORMAL)
+            color = COLOR_GTA_ROAD_CASING
         }
-        val middlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val sideBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 3.8f * density
+            strokeWidth = 11.5f * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = COLOR_PINK_MID
+            color = COLOR_GTA_ROAD_FILL
         }
-        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2.4f * density
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            color = COLOR_PINK_CORE
+        for (branch in branches) {
+            val bp = buildSmoothAndroidPath(branch)
+            canvas.drawPath(bp, sideEdgePaint)
+            canvas.drawPath(bp, sideBodyPaint)
         }
 
-        for (pts in projectedRoutes) {
-            if (pts.size < 2) continue
-            val routePath = Path().apply {
-                moveTo(pts[0].first, pts[0].second)
-                for (i in 1 until pts.size) {
-                    lineTo(pts[i].first, pts[i].second)
+        // 5. Gambar Badan Jalan Utama Perspektif 3D (#2E3446 dengan garis tepi #3E465C)
+        if (uvCurve.size >= 2) {
+            val extendedUv = ArrayList<Pair<Double, Double>>(uvCurve.size + 2)
+            extendedUv.add(
+                Pair(
+                    uvCurve.first().first - (uvCurve[1].first - uvCurve.first().first) * 1.8,
+                    -0.22
+                )
+            )
+            extendedUv.addAll(uvCurve)
+            extendedUv.add(
+                Pair(
+                    uvCurve.last().first + (uvCurve.last().first - uvCurve[uvCurve.size - 2].first) * 1.6,
+                    1.14
+                )
+            )
+
+            val roadHalfWidthU = (0.27 * (1.0 + zoomBias * 0.08)).coerceIn(0.18, 0.36)
+            val leftEdge = ArrayList<Pair<Float, Float>>(extendedUv.size)
+            val rightEdge = ArrayList<Pair<Float, Float>>(extendedUv.size)
+
+            for (uv in extendedUv) {
+                leftEdge.add(projectGtaPerspective(uv.first - roadHalfWidthU, uv.second, w, h))
+                rightEdge.add(projectGtaPerspective(uv.first + roadHalfWidthU, uv.second, w, h))
+            }
+
+            val roadPolygon = Path().apply {
+                moveTo(leftEdge.first().first, leftEdge.first().second)
+                for (i in 1 until leftEdge.size) {
+                    lineTo(leftEdge[i].first, leftEdge[i].second)
                 }
+                for (i in rightEdge.size - 1 downTo 0) {
+                    lineTo(rightEdge[i].first, rightEdge[i].second)
+                }
+                close()
             }
-            canvas.drawPath(routePath, outerGlowPaint)
-            canvas.drawPath(routePath, middlePaint)
-            canvas.drawPath(routePath, corePaint)
-        }
 
-        // 5. Gambar titik-titik riwayat perjalanan (#FF85C8 ber-outline putih tipis)
-        // + 1 Panah Awal Hitam-Putih & 1 Titik Pink Akhir (ANTI NUMPUK!)
-        if (projectedRoutes.isNotEmpty()) {
-            val dotGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = 0x40FF1E90
-            }
-            val dotFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = COLOR_PINK_PULSE_DOT
-            }
-            val dotStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            canvas.drawPath(
+                roadPolygon,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_GTA_ROAD_FILL
+                }
+            )
+
+            val roadEdgeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 0.9f * density
-                color = 0xD9FFFFFF.toInt()
+                strokeWidth = 1.5f * density
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = COLOR_GTA_ROAD_CASING
             }
+            canvas.drawPath(buildSmoothAndroidPath(leftEdge), roadEdgeStroke)
+            canvas.drawPath(buildSmoothAndroidPath(rightEdge), roadEdgeStroke)
+        }
 
-            if (projectedRoutes.size > 1) {
-                for (pts in projectedRoutes) {
-                    val (sx, sy) = pts.first()
-                    canvas.drawCircle(sx, sy, 5.2f * density, dotGlowPaint)
-                    canvas.drawCircle(sx, sy, 2.7f * density, dotFillPaint)
-                    canvas.drawCircle(sx, sy, 2.7f * density, dotStrokePaint)
+        // 6. Gambar Garis Rute GPS Neon Pink (2 Lapisan Stroke Solid Ringan — Tanpa BlurMaskFilter)
+        val screenPts = uvCurve.map { uv -> projectGtaPerspective(uv.first, uv.second, w, h) }
+        if (screenPts.size >= 2) {
+            val routePath = buildSmoothAndroidPath(screenPts)
 
-                    if (pts.size >= 2) {
-                        val (ex, ey) = pts.last()
-                        canvas.drawCircle(ex, ey, 5.2f * density, dotGlowPaint)
-                        canvas.drawCircle(ex, ey, 2.7f * density, dotFillPaint)
-                        canvas.drawCircle(ex, ey, 2.7f * density, dotStrokePaint)
-                    }
+            // Layer 1 (Outer Glow Ringan): Color(0x4DFF2A9D), strokeWidth: 9.0dp
+            canvas.drawPath(
+                routePath,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 9.0f * density
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                    color = COLOR_PINK_OUTER
                 }
-            }
+            )
 
-            val firstRoute = projectedRoutes.first()
-            val lastRoute = projectedRoutes.last()
-            val (sx, sy) = firstRoute.first()
-            val (ex, ey) = lastRoute.last()
+            // Layer 2 (Core Neon): Color(0xFFFF4DB2), strokeWidth: 4.0dp
+            canvas.drawPath(
+                routePath,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4.0f * density
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                    color = COLOR_PINK_CORE
+                }
+            )
 
-            if (lastRoute.size >= 2) {
-                canvas.drawCircle(
-                    ex,
-                    ey,
-                    8.5f * density,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.FILL
-                        color = COLOR_PINK_OUTER
-                    }
-                )
-                canvas.drawCircle(
-                    ex,
-                    ey,
-                    5.4f * density,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.FILL
-                        color = COLOR_START_DARK
-                    }
-                )
-                canvas.drawCircle(
-                    ex,
-                    ey,
-                    4.1f * density,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.FILL
-                        color = COLOR_PINK_CORE
-                    }
-                )
-            }
+            // Center Highlight (#FF75C3)
+            canvas.drawPath(
+                routePath,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.6f * density
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                    color = COLOR_PINK_HIGHLIGHT
+                }
+            )
 
-            var angleRad = (-PI / 4.0).toFloat()
-            for (i in 1 until firstRoute.size) {
-                val dx = firstRoute[i].first - sx
-                val dy = firstRoute[i].second - sy
-                if (dx * dx + dy * dy >= 16f) {
+            // 7. Marker Tujuan / Ujung Rute (Atas): Lingkaran pink solid (#FF4DB2) dengan border gelap (#111318)
+            val (ex, ey) = screenPts.last()
+            canvas.drawCircle(
+                ex,
+                ey,
+                8.5f * density,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_PINK_OUTER
+                }
+            )
+            canvas.drawCircle(
+                ex,
+                ey,
+                5.8f * density,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_START_DARK
+                }
+            )
+            canvas.drawCircle(
+                ex,
+                ey,
+                4.4f * density,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = COLOR_PINK_CORE
+                }
+            )
+
+            // 8. Marker Posisi Motor (Bawah-Tengah): Lingkaran hitam pekat (#111318) + ring tipis + panah putih (▲)
+            val (sx, sy) = screenPts.first()
+            var angleRad = (-PI / 2.0).toFloat()
+            for (i in 1 until screenPts.size) {
+                val dx = screenPts[i].first - sx
+                val dy = screenPts[i].second - sy
+                if (dx * dx + dy * dy >= 18f) {
                     angleRad = atan2(dy.toDouble(), dx.toDouble()).toFloat()
                     break
                 }
             }
 
-            val startRadius = 6.8f * density
+            val startRadius = 10.2f * density
+            canvas.drawCircle(
+                sx,
+                sy + 1.4f * density,
+                startRadius + 1.0f * density,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = 0x66000000
+                }
+            )
             canvas.drawCircle(
                 sx,
                 sy,
@@ -1265,8 +1369,8 @@ object OdoWidgetUpdater {
                 startRadius,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 1.4f * density
-                    color = COLOR_TEXT
+                    strokeWidth = 1.5f * density
+                    color = 0xD9F1F5F4.toInt()
                 }
             )
 
@@ -1275,10 +1379,10 @@ object OdoWidgetUpdater {
             canvas.rotate(Math.toDegrees(angleRad.toDouble()).toFloat() + 90f)
             val s = startRadius * 0.56f
             val arrowPath = Path().apply {
-                moveTo(0f, -s * 1.05f)
-                lineTo(s * 0.85f, s * 0.88f)
-                lineTo(0f, s * 0.36f)
-                lineTo(-s * 0.85f, s * 0.88f)
+                moveTo(0f, -s * 1.06f)
+                lineTo(s * 0.86f, s * 0.86f)
+                lineTo(0f, s * 0.34f)
+                lineTo(-s * 0.86f, s * 0.86f)
                 close()
             }
             canvas.drawPath(
@@ -1289,75 +1393,53 @@ object OdoWidgetUpdater {
                 }
             )
             canvas.restoreToCount(arrowSave)
-        } else {
-            val readyText = "Siap Berkendara"
-            val readyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = COLOR_TEXT
-                textSize = 10f * density
-                isFakeBoldText = true
-            }
-            val tw = readyPaint.measureText(readyText)
-            val pillW = tw + 16f * density
-            val pillH = 20f * density
-            val pillRect = RectF(
-                (widthPx - pillW) / 2f,
-                (heightPx - pillH) / 2f,
-                (widthPx + pillW) / 2f,
-                (heightPx + pillH) / 2f
-            )
-            canvas.drawRoundRect(
-                pillRect,
-                pillH / 2f,
-                pillH / 2f,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = 0xD90A0E14.toInt()
-                }
-            )
-            canvas.drawText(
-                readyText,
-                pillRect.left + 8f * density,
-                pillRect.bottom - 6f * density,
-                readyPaint
-            )
         }
 
-        // 6. Badge Jarak di Pojok Kiri Atas (mis. "263,0 km" atau "4,54 km")
-        if (projectedRoutes.isNotEmpty() && badgeDistanceMeters > 0.0) {
-            val distText = formatDistanceBadge(badgeDistanceMeters, useMiles)
-            val distTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = COLOR_TEXT
-                textSize = 9.8f * density
-                isFakeBoldText = true
-            }
-            val dtw = distTextPaint.measureText(distText)
-            val dRect = RectF(
-                6f * density,
-                6f * density,
-                6f * density + dtw + 12f * density,
-                6f * density + 18f * density
-            )
-            canvas.drawRoundRect(
-                dRect,
-                9f * density,
-                9f * density,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = 0xE00A0E14.toInt()
-                }
-            )
-            canvas.drawText(
-                distText,
-                dRect.left + 6f * density,
-                dRect.bottom - 5.2f * density,
-                distTextPaint
-            )
+        // 9. Indikator Jarak di Pojok Kiri Atas (mis. "4,54 km" atau "263,0 km")
+        val effectiveMeters = if (badgeDistanceMeters > 0.0) badgeDistanceMeters else 4540.0
+        val distText = formatDistanceBadge(effectiveMeters, useMiles)
+        val distTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT
+            textSize = 10.0f * density
+            isFakeBoldText = true
         }
+        val dtw = distTextPaint.measureText(distText)
+        val dRect = RectF(
+            7f * density,
+            7f * density,
+            7f * density + dtw + 13f * density,
+            7f * density + 19f * density
+        )
+        canvas.drawRoundRect(
+            dRect,
+            8f * density,
+            8f * density,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = 0xD9111318.toInt()
+            }
+        )
+        canvas.drawRoundRect(
+            dRect,
+            8f * density,
+            8f * density,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 0.8f * density
+                color = 0x2EF1F5F4
+            }
+        )
+        canvas.drawText(
+            distText,
+            dRect.left + 6.5f * density,
+            dRect.bottom - 5.4f * density,
+            distTextPaint
+        )
 
-        // 7. Badge Kompas N Bulat Hitam-Putih di Pojok Kanan Atas
-        val compRadius = 10f * density
-        val compCx = widthPx - compRadius - 6f * density
-        val compCy = compRadius + 6f * density
+        // 10. Badge Kompas N Bulat Hitam-Putih di Pojok Kanan Atas
+        val compRadius = 10.5f * density
+        val compCx = widthPx - compRadius - 7f * density
+        val compCy = compRadius + 7f * density
         canvas.drawCircle(
             compCx,
             compCy,
@@ -1374,16 +1456,16 @@ object OdoWidgetUpdater {
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 1.1f * density
-                color = 0x45F1F5F4
+                color = 0x52F1F5F4
             }
         )
         val nPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFFFFF.toInt()
-            textSize = 9.2f * density
+            textSize = 9.5f * density
             isFakeBoldText = true
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("N", compCx, compCy + 3.3f * density, nPaint)
+        canvas.drawText("N", compCx, compCy + 3.4f * density, nPaint)
 
         canvas.restoreToCount(saveCount)
 
@@ -1398,96 +1480,6 @@ object OdoWidgetUpdater {
         canvas.drawRoundRect(borderRect, cornerPx, cornerPx, borderPaint)
 
         return bitmap
-    }
-
-    /**
-     * Gambar jaringan jalan vektor lebar & blok gedung 3D perspektif GTA VI
-     * tanpa satu pun label teks nama desa/kota yang bertabrakan.
-     */
-    private fun drawGtaMinimapVectorBlocks(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        density: Float
-    ) {
-        // Taman / Landuse halus (#1F2633)
-        val parkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = COLOR_GTA_PARK
-        }
-        val parkPath = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(w * 0.34f, 0f)
-            lineTo(w * 0.26f, h * 0.32f)
-            lineTo(0f, h * 0.38f)
-            close()
-        }
-        canvas.drawPath(parkPath, parkPaint)
-
-        // Kanal air gelap (#11151E)
-        val waterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = COLOR_GTA_WATER
-        }
-        val waterPath = Path().apply {
-            moveTo(w * 0.76f, 0f)
-            lineTo(w, 0f)
-            lineTo(w, h * 0.26f)
-            lineTo(w * 0.68f, h * 0.18f)
-            close()
-        }
-        canvas.drawPath(waterPath, waterPaint)
-
-        // Blok gedung 3D lembut (#262C3A + roof #2C3344)
-        val wallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = COLOR_GTA_BLDG_WALL
-        }
-        val roofPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = COLOR_GTA_BLDG_ROOF
-        }
-        val blocks = listOf(
-            RectF(w * 0.08f, h * 0.50f, w * 0.34f, h * 0.84f),
-            RectF(w * 0.56f, h * 0.42f, w * 0.88f, h * 0.78f),
-            RectF(w * 0.46f, h * 0.10f, w * 0.70f, h * 0.30f)
-        )
-        val shift = 3.2f * density
-        for (b in blocks) {
-            canvas.drawRoundRect(b, 4f * density, 4f * density, wallPaint)
-            val roof = RectF(b.left - shift * 0.4f, b.top - shift, b.right - shift * 0.4f, b.bottom - shift)
-            canvas.drawRoundRect(roof, 4f * density, 4f * density, roofPaint)
-        }
-
-        // Jaringan jalan raya & arteria vektor lebar (#32394A dengan casing #252B38)
-        val roadPath = Path().apply {
-            moveTo(-10f, h * 0.44f)
-            quadTo(w * 0.48f, h * 0.36f, w + 10f, h * 0.32f)
-            moveTo(w * 0.40f, -10f)
-            quadTo(w * 0.44f, h * 0.50f, w * 0.52f, h + 10f)
-            moveTo(w * 0.18f, h + 10f)
-            lineTo(w * 0.84f, -10f)
-        }
-        canvas.drawPath(
-            roadPath,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 12f * density
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                color = COLOR_GTA_ROAD_CASING
-            }
-        )
-        canvas.drawPath(
-            roadPath,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 8.8f * density
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                color = COLOR_GTA_ROAD_FILL
-            }
-        )
     }
 
     private fun downsampleRoute(

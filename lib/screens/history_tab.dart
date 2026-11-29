@@ -305,7 +305,11 @@ class _HistoryTabState extends State<HistoryTab> {
         routeEntries.add(
           MapRouteEntry(
             id: trip.id,
-            points: trip.route,
+            points: RouteGeometrySimplifier.simplifyRoute(
+              trip.route,
+              tolerance: 0.00015,
+              cacheKey: trip.id,
+            ),
             selected: focusedTrip == null || focusedTrip.id == trip.id,
             distanceMeters: trip.distanceMeters,
             title: trip.title,

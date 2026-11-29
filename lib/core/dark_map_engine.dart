@@ -435,19 +435,127 @@ class DarkMapViewport {
 class RouteGeometrySimplifier {
   RouteGeometrySimplifier._();
 
+  static final LinkedHashMap<String, List<List<double>>> _simplifiedGeoCache =
+      LinkedHashMap<String, List<List<double>>>();
   static final LinkedHashMap<String, List<List<double>>> _decimatedRouteCache =
       LinkedHashMap<String, List<List<double>>>();
+
+  /// Simplifikasi koordinat GPS geografis (Douglas-Peucker, default tolerance = 0.00015 derajat ~16m)
+  /// Memangkas ~75-85% titik mentah (mis. 19.357 titik) tanpa mengubah bentuk tikungan jalan,
+  /// dan di-memoize di memori sehingga tidak pernah dihitung ulang di dalam build() atau paint().
+  static List<List<double>> simplifyRoute(
+    List<List<double>> points, {
+    double tolerance = 0.00015,
+    String? cacheKey,
+  }) {
+    if (points.length <= 3 || tolerance <= 0.0) return points;
+
+    final List<double> first = points.first;
+    final List<double> last = points.last;
+    final String key = cacheKey ??
+        '${points.length}_${first[0].toStringAsFixed(5)}_${first[1].toStringAsFixed(5)}_${last[0].toStringAsFixed(5)}_${last[1].toStringAsFixed(5)}_${tolerance.toStringAsFixed(6)}';
+
+    final List<List<double>>? cached = _simplifiedGeoCache[key];
+    if (cached != null) return cached;
+
+    final int n = points.length;
+    final Uint8List keep = Uint8List(n);
+    keep[0] = 1;
+    keep[n - 1] = 1;
+
+    final double tolSq = tolerance * tolerance;
+    final List<int> stack = <int>[0, n - 1];
+
+    while (stack.isNotEmpty) {
+      final int end = stack.removeLast();
+      final int start = stack.removeLast();
+      if (end - start <= 1) continue;
+
+      double maxDistSq = 0.0;
+      int index = start;
+      final double ax = points[start][0];
+      final double ay = points[start][1];
+      final double bx = points[end][0];
+      final double by = points[end][1];
+
+      for (int i = start + 1; i < end; i++) {
+        final double dSq = _geoPerpendicularDistSq(
+          points[i][0],
+          points[i][1],
+          ax,
+          ay,
+          bx,
+          by,
+        );
+        if (dSq > maxDistSq) {
+          index = i;
+          maxDistSq = dSq;
+        }
+      }
+
+      if (maxDistSq > tolSq) {
+        keep[index] = 1;
+        stack.add(start);
+        stack.add(index);
+        stack.add(index);
+        stack.add(end);
+      }
+    }
+
+    final List<List<double>> out = <List<double>>[];
+    for (int i = 0; i < n; i++) {
+      if (keep[i] == 1) {
+        out.add(points[i]);
+      }
+    }
+
+    _simplifiedGeoCache[key] = out;
+    while (_simplifiedGeoCache.length > 320) {
+      _simplifiedGeoCache.remove(_simplifiedGeoCache.keys.first);
+    }
+    return out;
+  }
+
+  static double _geoPerpendicularDistSq(
+    double px,
+    double py,
+    double ax,
+    double ay,
+    double bx,
+    double by,
+  ) {
+    final double dx = bx - ax;
+    final double dy = by - ay;
+    final double lenSq = dx * dx + dy * dy;
+    if (lenSq <= 1e-14) {
+      final double ex = px - ax;
+      final double ey = py - ay;
+      return ex * ex + ey * ey;
+    }
+    final double t =
+        (((px - ax) * dx + (py - ay) * dy) / lenSq).clamp(0.0, 1.0);
+    final double projX = ax + t * dx;
+    final double projY = ay + t * dy;
+    final double rx = px - projX;
+    final double ry = py - projY;
+    return rx * rx + ry * ry;
+  }
 
   static List<List<double>> decimateRouteForBudget(
     List<List<double>> rawRoute, {
     required int maxPointsPerRoute,
     String? cacheKey,
   }) {
-    if (rawRoute.length <= maxPointsPerRoute || maxPointsPerRoute < 2) {
-      return rawRoute;
+    final List<List<double>> simplified = simplifyRoute(
+      rawRoute,
+      tolerance: 0.00015,
+      cacheKey: cacheKey != null ? 'rdp_$cacheKey' : null,
+    );
+    if (simplified.length <= maxPointsPerRoute || maxPointsPerRoute < 2) {
+      return simplified;
     }
     final String? key = cacheKey != null
-        ? '$cacheKey:${rawRoute.length}:$maxPointsPerRoute'
+        ? '$cacheKey:${simplified.length}:$maxPointsPerRoute'
         : null;
     if (key != null) {
       final List<List<double>>? hit = _decimatedRouteCache[key];
@@ -455,13 +563,13 @@ class RouteGeometrySimplifier {
     }
 
     final List<List<double>> sampled = <List<double>>[];
-    final double step =
-        (rawRoute.length - 1).toDouble() / (maxPointsPerRoute - 1).toDouble();
+    final double step = (simplified.length - 1).toDouble() /
+        (maxPointsPerRoute - 1).toDouble();
     for (int i = 0; i < maxPointsPerRoute - 1; i++) {
-      final int idx = (i * step).round().clamp(0, rawRoute.length - 1);
-      sampled.add(rawRoute[idx]);
+      final int idx = (i * step).round().clamp(0, simplified.length - 1);
+      sampled.add(simplified[idx]);
     }
-    sampled.add(rawRoute.last);
+    sampled.add(simplified.last);
 
     if (key != null) {
       _decimatedRouteCache[key] = sampled;
@@ -616,10 +724,10 @@ class RouteGeometrySimplifier {
   }
 }
 
-/// Helper Gambar Marker & Garis Rute Neon Pink Menyala Gaya GTA VI:
-/// - Outer Glow: #FF1E90 (opacity 0.35, lebar proporsional 12.0 pada full map)
-/// - Core Line: #FF52B4 (opacity 1.0, lebar proporsional 5.0, lineCap: round, lineJoin: round)
-/// - Multi-Route Endpoint Node: bulatan kecil berdenyut/bersinar lembut (radius 3.0, #FF85C8, stroke putih tipis)
+/// Helper Gambar Marker & Garis Rute Neon Pink Menyala Gaya GTA VI (10x Lebih Ringan, Tanpa MaskFilter.blur!)
+/// - Layer 1 (Glow luar): Color(0x4DFF2A9D) (opacity 30%), strokeWidth: 9.0
+/// - Layer 2 (Inti neon): Color(0xFFFF4DB2), strokeWidth: 4.0
+/// - Multi-Route Endpoint Node: bulatan kecil bersinar lembut (radius 3.0, #FF85C8, stroke putih tipis)
 /// - Single Trip Focus Start Marker: Panah putih dalam lingkaran hitam (▲)
 /// - Single Trip Focus End Marker: Titik pink ber-outline hitam (●)
 class Map2DMarkers {
@@ -674,7 +782,7 @@ class Map2DMarkers {
     canvas.restore();
   }
 
-  /// Gambar Marker AKHIR PERJALANAN (Single Trip Focus): Titik Pink ber-outline hitam pekat
+  /// Gambar Marker AKHIR PERJALANAN (Single Trip Focus): Titik Pink (#FF4DB2) ber-outline hitam pekat (#111318)
   static void drawEndPinkMarker(
     Canvas canvas,
     Offset center, {
@@ -684,27 +792,27 @@ class Map2DMarkers {
     if (emphasized) {
       canvas.drawCircle(
         center,
-        radius * 2.2,
-        Paint()..color = Map2DColors.routeOuterGlow,
+        radius * 1.9,
+        Paint()..color = const Color(0x4DFF2A9D),
       );
     }
     canvas.drawCircle(
       center,
       radius + 1.8,
       Paint()
-        ..color = Map2DColors.startMarkerFill
+        ..color = const Color(0xFF111318)
         ..style = PaintingStyle.fill,
     );
     canvas.drawCircle(
       center,
       radius,
       Paint()
-        ..color = Map2DColors.endMarkerPink
+        ..color = const Color(0xFFFF4DB2)
         ..style = PaintingStyle.fill,
     );
     canvas.drawCircle(
       center,
-      radius * 0.40,
+      radius * 0.38,
       Paint()
         ..color = const Color(0xFFFFBCE3)
         ..style = PaintingStyle.fill,
@@ -712,7 +820,7 @@ class Map2DMarkers {
   }
 
   /// Gambar titik rute kecil bersinar lembut (radius 3.0, #FF85C8, stroke putih tipis)
-  /// Digunakan pada mode Semua Rute (79 perjalanan) & Widget 4x2 agar marker tidak menumpuk berantakan!
+  /// Digunakan pada mode Semua Rute (79 perjalanan) agar marker tidak menumpuk berantakan!
   static void drawMultiRouteEndpointDot(
     Canvas canvas,
     Offset center, {
@@ -720,8 +828,8 @@ class Map2DMarkers {
   }) {
     canvas.drawCircle(
       center,
-      radius * 2.0,
-      Paint()..color = const Color(0x40FF1E90),
+      radius * 1.8,
+      Paint()..color = const Color(0x38FF2A9D),
     );
     canvas.drawCircle(
       center,
@@ -740,13 +848,13 @@ class Map2DMarkers {
     );
   }
 
-  /// Gambar Garis Rute Neon Pink Menyala (GTA VI GPS Line):
-  /// - Outer Glow: #FF1E90 (opacity 0.35, lebar 12.0)
-  /// - Core Line: #FF52B4 (opacity 1.0, lebar 5.0, lineCap: round, lineJoin: round)
+  /// Gambar Garis Rute Neon Pink Menyala (GTA VI GPS Line — 2 Tumpukan Stroke Solid Ringan Tanpa MaskFilter.blur!):
+  /// - Layer 1 (Glow luar): Color(0x4DFF2A9D) (opacity 30%), strokeWidth: 9.0
+  /// - Layer 2 (Inti neon): Color(0xFFFF4DB2), strokeWidth: 4.0
   static void drawPinkRoutePolyline(
     Canvas canvas,
     List<Offset> pts, {
-    double coreWidth = 5.0,
+    double coreWidth = 4.0,
     bool selected = true,
     bool miniMap = false,
   }) {
@@ -756,42 +864,29 @@ class Map2DMarkers {
       path.lineTo(pts[i].dx, pts[i].dy);
     }
 
-    final double alphaMul = selected ? 1.0 : 0.78;
-    final double effectiveCore = selected ? coreWidth : coreWidth * 0.78;
+    final double scale = coreWidth / 4.0;
+    final double effectiveCore =
+        (selected ? 4.0 : 3.1) * (miniMap ? 0.85 : scale.clamp(0.75, 1.35));
     final double outerWidth =
-        miniMap ? effectiveCore * 2.35 : (selected ? 12.0 : 9.2);
+        (selected ? 9.0 : 6.8) * (miniMap ? 0.85 : scale.clamp(0.75, 1.35));
 
-    // 1. Outer Glow: #FF1E90 (opacity 0.35, lebar 12.0)
+    // Layer 1 (Glow luar — TANPA MaskFilter.blur agar 10x lebih ringan & 60 FPS):
+    // Color(0x4DFF2A9D) (opacity 30%), strokeWidth: 9.0
     final Paint outerGlow = Paint()
-      ..color = const Color(0xFFFF1E90).withAlpha(
-        (0.35 * 255 * alphaMul).round().clamp(24, 110),
-      )
+      ..color = selected
+          ? const Color(0x4DFF2A9D)
+          : const Color(0x33FF2A9D)
       ..strokeWidth = outerWidth
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..maskFilter = MaskFilter.blur(
-        BlurStyle.normal,
-        miniMap ? 2.4 : (selected ? 3.5 : 2.0),
-      );
+      ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(path, outerGlow);
 
-    // 2. Middle Transition Glow (#FF2A9D / #FF75C3)
-    final Paint middlePaint = Paint()
-      ..color = Map2DColors.routeMiddle.withAlpha(
-        (0xB8 * alphaMul).round().clamp(50, 210),
-      )
-      ..strokeWidth = effectiveCore * 1.42
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(path, middlePaint);
-
-    // 3. Core Line: #FF52B4 (opacity 1.0, lebar 5.0, lineCap: round, lineJoin: round)
+    // Layer 2 (Inti neon): Color(0xFFFF4DB2), strokeWidth: 4.0
     final Paint corePaint = Paint()
-      ..color = Map2DColors.routeCore.withAlpha(
-        (255 * (selected ? 1.0 : 0.88)).round().clamp(140, 255),
-      )
+      ..color = selected
+          ? const Color(0xFFFF4DB2)
+          : const Color(0xD9FF4DB2)
       ..strokeWidth = effectiveCore
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round

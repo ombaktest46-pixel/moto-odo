@@ -366,6 +366,34 @@ void main() {
         MotoOdoGtaWidgetCard.maintenanceStatusColor(sampleOil, 950.0),
         AppColors.danger, // 5% tersisa -> Merah
       );
+
+      // Verifikasi simplifyRoute (Douglas-Peucker tolerance = 0.00015) memangkas >75% titik kolinear/rapat
+      final List<List<double>> denseRoute = List<List<double>>.generate(
+        200,
+        (int i) {
+          final double t = i / 199.0;
+          final double bend = (i > 90 && i < 110) ? 0.0025 : 0.0;
+          return <double>[106.80 + t * 0.05, -6.20 + t * 0.05 + bend];
+        },
+      );
+      final List<List<double>> simplified =
+          RouteGeometrySimplifier.simplifyRoute(
+        denseRoute,
+        tolerance: 0.00015,
+        cacheKey: 'test_dense_route',
+      );
+      expect(simplified.length, lessThan(denseRoute.length ~/ 4));
+      expect(
+        identical(
+          simplified,
+          RouteGeometrySimplifier.simplifyRoute(
+            denseRoute,
+            tolerance: 0.00015,
+            cacheKey: 'test_dense_route',
+          ),
+        ),
+        isTrue,
+      );
     });
 
     testWidgets('RouteCanvas renders Night / Day / Rute Offline modes and Semua Rute button', (
@@ -502,6 +530,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(MotoOdoGtaWidgetCard), findsOneWidget);
+      expect(find.byType(GtaAngledNavigationMinimap), findsOneWidget);
       expect(find.text('Pasang Widget'), findsOneWidget);
       expect(find.textContaining('Trip A'), findsWidgets);
 

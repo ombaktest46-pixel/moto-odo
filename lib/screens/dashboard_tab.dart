@@ -351,7 +351,11 @@ class _SparklineCard extends StatelessWidget {
           allHistoryEntries.add(
             MapRouteEntry(
               id: trip.id,
-              points: trip.route,
+              points: RouteGeometrySimplifier.simplifyRoute(
+                trip.route,
+                tolerance: 0.00015,
+                cacheKey: trip.id,
+              ),
               selected: true,
               distanceMeters: trip.distanceMeters,
               title: trip.title,
