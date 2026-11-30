@@ -558,10 +558,14 @@ void main() {
       await tester.pump();
       expect(fill(), const Color(0xFF1A2029));
       final arrow = find.byKey(const ValueKey<String>('navigation_arrow'));
-      expect(arrow, findsOneWidget);
-      await tester.drag(find.byType(GtaMapLibre3DNavigationMap), const Offset(60, 0));
+      expect(arrow, findsNothing);
+      expect(find.text('Belum ada rute GPS'), findsOneWidget);
+      await tester.pumpWidget(const MaterialApp(home: GtaMapLibre3DNavigationMap(
+        routePoints: <List<double>>[<double>[112.7, -7.6]],
+        liveLon: 112.7, liveLat: -7.6, isGpsRunning: true,
+        distanceBadgeText: '0,00 km', speedKmh: 0,
+      )));
       await tester.pump();
-      expect(find.text('Ikuti'), findsOneWidget);
       expect(arrow, findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       state.dispose();

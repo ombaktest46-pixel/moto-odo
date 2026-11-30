@@ -245,7 +245,7 @@ class TelemetryService : Service(), SensorEventListener {
                         LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000L)
                             .setMinUpdateIntervalMillis(2000L)
                             .setMaxUpdateDelayMillis(6000L)
-                            .setMinUpdateDistanceMeters(4.0f)
+                            .setMinUpdateDistanceMeters(0.0f)
                             .setWaitForAccurateLocation(false)
                             .build()
                     }
@@ -495,6 +495,20 @@ class TelemetryService : Service(), SensorEventListener {
             "activeRoute" to route.toString()))
         handler.postDelayed(checkpoint, 10_000L)
         syncPowerProfile()
+        // Request an initial fix even while stationary. Route recording still uses accuracy filters.
+        try {
+            fused.getCurrentLocation(
+                CurrentLocationRequest.Builder()
+                    .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
+                    .setMaxUpdateAgeMillis(0L)
+                    .setDurationMillis(20_000L)
+                    .build(), null
+            ).addOnSuccessListener { location ->
+                if (location != null && running && !aborting) accept(location)
+            }
+        } catch (_: SecurityException) {
+            sink?.success(mapOf("gpsAvailable" to false))
+        }
         return START_STICKY
     }
 

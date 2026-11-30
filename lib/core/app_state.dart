@@ -1354,16 +1354,17 @@ class AppState extends ChangeNotifier {
     try {
       final PermissionStatus status =
           await Permission.locationWhenInUse.request();
-      _locationPermissionGranted = status.isGranted;
-      if (status.isGranted) {
+      final precise = await _invokeNative('preciseLocationGranted');
+      _locationPermissionGranted = status.isGranted && precise != false;
+      if (_locationPermissionGranted) {
         await Permission.notification.request();
         _bannerError = null;
       } else {
         _bannerError =
-            'Izin lokasi presisi diperlukan untuk merekam jarak dan rute GPS.';
+            'Aktifkan izin Lokasi presisi untuk MOTO ODO di pengaturan aplikasi, lalu nyalakan Auto Track.';
       }
       notifyListeners();
-      return status.isGranted;
+      return _locationPermissionGranted;
     } catch (_) {
       _locationPermissionGranted = false;
       notifyListeners();
@@ -1443,7 +1444,7 @@ class AppState extends ChangeNotifier {
     _settings = _settings.copyWith(autoTracking: enabled);
     await _persistSettings();
     notifyListeners();
-    if (enabled && !_locationPermissionGranted) {
+    if (enabled) {
       await requestLocationPermission();
     }
     // A denied permission leaves Auto Track armed so the widget can show the GPS warning.

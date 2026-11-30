@@ -78,6 +78,11 @@ class MainActivity : FlutterActivity() {
             try {
                 val prefs = getSharedPreferences("odo", 0)
                 when (call.method) {
+                    "preciseLocationGranted" -> {
+                        result.success(ContextCompat.checkSelfPermission(this,
+                            android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    }
                     "start" -> {
                         if (!prefs.contains("activeStart")) {
                             val nowMs = System.currentTimeMillis()

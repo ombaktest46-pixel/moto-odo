@@ -326,6 +326,20 @@ class _GtaMapLibre3DNavigationMapState
 
   @override
   Widget build(BuildContext context) {
+    final hasPosition = widget.routePoints.isNotEmpty ||
+        (widget.liveLon != null && widget.liveLat != null &&
+         widget.liveLon!.isFinite && widget.liveLat!.isFinite);
+    if (!hasPosition) {
+      return Container(
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: const Color(0xFF181C26),
+          borderRadius: AppRadius.tileBorder,
+        ),
+        alignment: Alignment.center,
+        child: Text(widget.isGpsRunning ? 'Menunggu lokasi GPS' : 'Belum ada rute GPS'),
+      );
+    }
     final double smoothBearing = _headingCtrl.smoothBearing;
     final LatLng initialTarget = _resolveTargetLatLng();
     final bool useNative = shouldUseNativeMapLibre();
