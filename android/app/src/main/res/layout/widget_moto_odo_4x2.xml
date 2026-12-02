@@ -152,7 +152,14 @@
                     android:contentDescription="@null"
                     android:src="@drawable/odo_widget_dot_warning"
                     android:visibility="gone" />
-            </FrameLayout>
+                <TextView android:id="@+id/widget_dismiss"
+            android:layout_width="40dp" android:layout_height="40dp"
+            android:layout_gravity="top|end" android:text="✓"
+            android:gravity="center" android:textSize="24sp"
+            android:textColor="@color/odo_active"
+            android:background="@drawable/odo_widget_inner_box"
+            android:contentDescription="Tutup hasil sesi" android:visibility="gone" />
+    </FrameLayout>
 
             <FrameLayout
                 android:layout_width="0dp"
@@ -260,6 +267,10 @@
                 android:textSize="8.5sp" />
         </LinearLayout>
 
+        <TextView android:id="@+id/widget_fuel"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:textSize="10sp"
+            android:textColor="@color/odo_text" android:maxLines="1" />
     </LinearLayout>
 
     <!-- SISI KANAN (50% = Area 2x2): Peta GTA VI 3D (Skala Rute Akurat, Tanpa Bug 0,01 km) -->

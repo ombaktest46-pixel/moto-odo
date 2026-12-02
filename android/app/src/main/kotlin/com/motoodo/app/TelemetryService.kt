@@ -20,9 +20,9 @@ import kotlin.math.*
 
 class TelemetryService : Service(), SensorEventListener {
     companion object {
-        private const val MIN_WIDGET_REFRESH_MS = 10_000L
+        private const val MIN_WIDGET_REFRESH_MS = 5_000L
         private const val SETTLE_WIDGET_REFRESH_MS = 5_000L
-        private const val MIN_WIDGET_MOVE_METERS = 25.0
+        private const val MIN_WIDGET_MOVE_METERS = 3.0
         private const val MOVING_WAKELOCK_WINDOW_MS = 3L * 60L * 1000L
 
         @Volatile
@@ -595,7 +595,7 @@ class TelemetryService : Service(), SensorEventListener {
 
         val hadFirstPoint = route.length() > 0
         if (!hadFirstPoint) {
-            route.put(JSONArray(listOf(lon, lat)))
+            route.put(JSONArray(listOf(lon, lat, speed, location.time)))
             prefs.edit()
                 .putLong("widgetFixTime", location.time)
                 .putFloat("lastLon", lon.toFloat())
@@ -635,7 +635,8 @@ class TelemetryService : Service(), SensorEventListener {
         }
 
         // Dukung interval background 4 detik (dt bisa mencapai ~6–8 detik saat sinyal agak tertunda)
-        val moving = (raw > 0.8 || (dt in 0.5..30.0 && meters >= 4.5 && (meters / dt) >= 0.85)) &&
+        val moving = (if (location.hasSpeed()) raw >= 1.0 else
+            dt in 0.5..30.0 && meters >= max(4.5, location.accuracy.toDouble()) && meters / dt >= 1.0) &&
             (Build.VERSION.SDK_INT < 26 || !location.hasSpeedAccuracy() || location.speedAccuracyMetersPerSecond < 3.5f)
         speed = if (moving && raw <= maxSpeedMps) max(raw, if (dt > 0.0) meters / dt else 0.0) * 3.6 else 0.0
 
@@ -650,7 +651,7 @@ class TelemetryService : Service(), SensorEventListener {
             listOf("total", "tripA", "tripB").forEach {
                 editor.putFloat(it, prefs.getFloat(it, 0f) + delta.toFloat())
             }
-            route.put(JSONArray(listOf(lon, lat)))
+            route.put(JSONArray(listOf(lon, lat, speed, location.time)))
             editor.putString("activeRoute", route.toString())
                 .putLong("widgetFixTime", location.time)
                 .putFloat("lastLon", lon.toFloat())

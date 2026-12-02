@@ -529,6 +529,19 @@ void main() {
     });
 
     testWidgets('Auto Track and navigation arrow on the dashboard widget', (tester) async {
+      final trip = TripRecord.tryFromDynamic(<String, dynamic>{
+        'id': 'heatmap', 'start': 1000, 'end': 2000, 'distance': 10,
+        'source': 'auto_track', 'route': <List<double>>[
+          <double>[112.7, -7.6, 15, 1000], <double>[112.701, -7.6, 65, 2000],
+        ],
+      })!;
+      expect(trip.toJson()['route'], trip.route);
+      expect(trip.route.last[2], 65);
+      final heatmap = RouteGeometrySimplifier.buildGeoJsonFeatureCollection(
+        <MapRouteEntry>[MapRouteEntry(id: trip.id, points: trip.route)],
+      );
+      expect((heatmap['features'] as List).single['properties']['speedColor'], '#EF5350');
+
       const channel = MethodChannel('com.motoodo.app/telemetry');
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       bool gps = false;

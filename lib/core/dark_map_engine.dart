@@ -622,6 +622,20 @@ class RouteGeometrySimplifier {
         }
       }
       if (coords.length < 2) continue;
+      if (sourcePts.length == coords.length && sourcePts.any((p) => p.length >= 4)) {
+        for (int i = 1; i < coords.length; i++) {
+          final p = sourcePts[i];
+          final speed = p.length >= 4 ? p[2] : double.nan;
+          final color = !speed.isFinite ? '#FF66B8' : speed < 20 ? '#49CDA5'
+              : speed < 40 ? '#EBCB55' : speed < 60 ? '#F59945' : '#EF5350';
+          features.add(<String, dynamic>{
+            'type': 'Feature',
+            'properties': <String, dynamic>{'id': entry.id, 'selected': entry.selected, 'speedColor': color},
+            'geometry': <String, dynamic>{'type': 'LineString', 'coordinates': <List<double>>[coords[i - 1], coords[i]]},
+          });
+        }
+        continue;
+      }
 
       features.add(<String, dynamic>{
         'type': 'Feature',

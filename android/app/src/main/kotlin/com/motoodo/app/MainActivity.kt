@@ -26,6 +26,38 @@ class MainActivity : FlutterActivity() {
     private var pendingSaveContent: String? = null
     private var pendingOpenResult: MethodChannel.Result? = null
     private var pendingNavTarget: String? = null
+    private var pendingLocationResult: MethodChannel.Result? = null
+
+    private fun ensureLocationEnabled(result: MethodChannel.Result) {
+        if (pendingLocationResult != null) {
+            result.success(false)
+            return
+        }
+        pendingLocationResult = result
+        val request = com.google.android.gms.location.LocationSettingsRequest.Builder()
+            .addLocationRequest(com.google.android.gms.location.LocationRequest.Builder(
+                com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 5000L).build())
+            .setAlwaysShow(true).build()
+        com.google.android.gms.location.LocationServices.getSettingsClient(this)
+            .checkLocationSettings(request)
+            .addOnSuccessListener {
+                pendingLocationResult?.success(true)
+                pendingLocationResult = null
+            }
+            .addOnFailureListener { error ->
+                if (error is com.google.android.gms.common.api.ResolvableApiException) {
+                    try {
+                        error.startResolutionForResult(this, 4103)
+                    } catch (_: Exception) {
+                        pendingLocationResult?.success(false)
+                        pendingLocationResult = null
+                    }
+                } else {
+                    pendingLocationResult?.success(false)
+                    pendingLocationResult = null
+                }
+            }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -78,6 +110,11 @@ class MainActivity : FlutterActivity() {
             try {
                 val prefs = getSharedPreferences("odo", 0)
                 when (call.method) {
+                    "dismissWidgetSession" -> {
+                        OdoWidgetUpdater.dismissSession(this)
+                        result.success(true)
+                    }
+                    "ensureLocationEnabled" -> ensureLocationEnabled(result)
                     "preciseLocationGranted" -> {
                         result.success(ContextCompat.checkSelfPermission(this,
                             android.Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -175,6 +212,12 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("maintenance")?.let {
                             editor.putString("widgetMaintenance", it)
                         }
+                        call.argument<Number>("fuelEfficiency")?.toFloat()?.let {
+                            if (it.isFinite() && it > 0f) editor.putFloat("fuelEfficiency", it)
+                        }
+                        call.argument<Number>("fuelPrice")?.toFloat()?.let {
+                            if (it.isFinite() && it >= 0f) editor.putFloat("fuelPrice", it)
+                        }
                         editor.apply()
                         OdoWidgetUpdater.updateAllWidgets(this)
                         result.success(true)
@@ -229,6 +272,7 @@ class MainActivity : FlutterActivity() {
                         } else {
                             0.0
                         }
+                        payload["dismissedSession"] = prefs.getString("dismissedSession", null)
                         payload["lastAutoTrackSession"] = OdoWidgetUpdater.lastAutoSession(prefs)?.toString()
                         payload["running"] = isRunning
                         payload["gpsAvailable"] = OdoWidgetUpdater.gpsAvailable(this)
@@ -341,6 +385,10 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            4103 -> {
+                pendingLocationResult?.success(resultCode == RESULT_OK)
+                pendingLocationResult = null
+            }
             REQ_SAVE_DOCUMENT -> {
                 val callback = pendingSaveResult
                 val payload = pendingSaveContent
@@ -439,6 +487,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        pendingLocationResult?.success(false)
+        pendingLocationResult = null
         TelemetryService.sink = null
         super.cleanUpFlutterEngine(flutterEngine)
     }

@@ -110,7 +110,11 @@ class TripRecord {
               lon <= 180.0 &&
               lat >= -90.0 &&
               lat <= 90.0) {
-            parsedRoute.add(<double>[lon, lat]);
+            parsedRoute.add(<double>[lon, lat,
+              if (pt.length >= 4 && pt[2] is num && pt[3] is num &&
+                  (pt[2] as num).toDouble().isFinite && (pt[3] as num).toDouble().isFinite)
+                ...<double>[(pt[2] as num).toDouble(), (pt[3] as num).toDouble()],
+            ]);
           }
         }
       }
@@ -453,7 +457,7 @@ class AppSettingsData {
     this.speedAlertKmh = 100.0,
     this.tankCapacityLiters = 5.5,
     this.defaultFuelPriceRp = 10000.0,
-    this.targetEfficiencyKmPerL = 42.0,
+    this.targetEfficiencyKmPerL = 40.0,
     this.bikeName = 'Motor Utama',
     this.monochromeBrandPreview = false,
   });
@@ -540,7 +544,7 @@ class AppSettingsData {
       defaultFuelPriceRp:
           cleanDouble(map['defaultFuelPriceRp'], 10000.0, 1000.0, 100000.0),
       targetEfficiencyKmPerL:
-          cleanDouble(map['targetEfficiencyKmPerL'], 42.0, 5.0, 120.0),
+          cleanDouble(map['targetEfficiencyKmPerL'], 40.0, 5.0, 120.0),
       bikeName: ((map['bikeName'] as String?)?.trim().isNotEmpty == true)
           ? (map['bikeName'] as String).trim()
           : 'Motor Utama',
@@ -687,6 +691,11 @@ class AppState extends ChangeNotifier {
   double get speedKmh => _speedKmh;
   double get headingDeg => _headingDeg;
   double get accuracyMeters => _accuracyMeters;
+  String? dismissedWidgetSession;
+  Future<void> dismissWidgetSession() async {
+    await _invokeNative('dismissWidgetSession');
+    await refreshNativeSnapshot();
+  }
   TripRecord? _lastNativeAutoSession;
   TripRecord? get lastCompletedAutoTrackSession {
     TripRecord? latest = _lastNativeAutoSession;
@@ -962,6 +971,8 @@ class AppState extends ChangeNotifier {
       'highContrast': _settings.highContrast,
       'bikeName': _settings.bikeName,
       'maintenance': maintJson,
+      'fuelEfficiency': _settings.targetEfficiencyKmPerL,
+      'fuelPrice': _settings.defaultFuelPriceRp,
     });
   }
 
@@ -1260,7 +1271,11 @@ class AppState extends ChangeNotifier {
           final double? lon = (pt[0] as num?)?.toDouble();
           final double? lat = (pt[1] as num?)?.toDouble();
           if (lon != null && lat != null && lon.isFinite && lat.isFinite) {
-            coords.add(<double>[lon, lat]);
+            coords.add(<double>[lon, lat,
+            if (pt.length >= 4 && pt[2] is num && pt[3] is num &&
+                (pt[2] as num).toDouble().isFinite && (pt[3] as num).toDouble().isFinite)
+              ...<double>[(pt[2] as num).toDouble(), (pt[3] as num).toDouble()],
+          ]);
           }
         }
       }
@@ -1295,6 +1310,7 @@ class AppState extends ChangeNotifier {
       if (histRaw != null) {
         _trips = _parseHistoryJson(histRaw);
       }
+      dismissedWidgetSession = snap['dismissedSession'] as String?;
       final rawLast = snap['lastAutoTrackSession'];
       _lastNativeAutoSession = null;
       if (rawLast is String) {
@@ -1445,15 +1461,22 @@ class AppState extends ChangeNotifier {
     await _persistSettings();
     notifyListeners();
     if (enabled) {
-      await requestLocationPermission();
+      final granted = await requestLocationPermission();
+      final ready = granted && await _invokeNative('ensureLocationEnabled') == true;
+      if (!ready) {
+        _settings = _settings.copyWith(autoTracking: false);
+        await _persistSettings();
+        _bannerError = 'Aktifkan lokasi dan izin Lokasi presisi untuk memulai Auto Track.';
+      }
     }
-    // A denied permission leaves Auto Track armed so the widget can show the GPS warning.
     await syncWidgetState(autoChanged: true);
     await refreshNativeSnapshot();
   }
 
   Future<void> updateSettings(AppSettingsData updated) async {
     final bool autoChanged = updated.autoTracking != _settings.autoTracking;
+    if (autoChanged) await toggleAutoTracking(updated.autoTracking);
+    updated = updated.copyWith(autoTracking: _settings.autoTracking);
     final bool screenChanged = updated.keepScreenOn != _settings.keepScreenOn;
     _settings = updated;
     await _persistSettings();
@@ -1462,7 +1485,7 @@ class AppState extends ChangeNotifier {
         'enabled': _settings.keepScreenOn,
       });
     }
-    await syncWidgetState(autoChanged: autoChanged);
+    await syncWidgetState();
     notifyListeners();
   }
 
