@@ -56,8 +56,7 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
         distanceMeters: state.isRunning ? state.activeDistanceMeters : 0.0,
       );
     }
-    final saved = state.lastCompletedAutoTrackSession;
-    final trip = saved?.id == state.dismissedWidgetSession ? null : saved;
+    final trip = state.lastCompletedAutoTrackSession;
     return (route: trip?.route ?? const <List<double>>[], distanceMeters: trip?.distanceMeters ?? 0.0);
   }
 
@@ -430,17 +429,11 @@ class MotoOdoGtaWidgetCard extends StatelessWidget {
                     height: targetHeight - 24.0,
                     onTap: onTapRight,
                   ),
-                  if (!autoTrackingOn && state.lastCompletedAutoTrackSession != null &&
-                      state.lastCompletedAutoTrackSession!.id != state.dismissedWidgetSession)
-                    Positioned(top: 0, right: 0, child: IconButton(
-                      tooltip: 'Tutup hasil sesi', icon: const Icon(Icons.check, color: AppColors.active),
-                      onPressed: state.dismissWidgetSession,
-                    )),
                   Positioned(bottom: 8, left: 8, child: Container(
                     color: const Color(0xDD111318),
                     padding: const EdgeInsets.all(4),
                     child: Text(
-                      '≈ ${(selectedRoute.distanceMeters / 1000 / math.max(1, state.settings.targetEfficiencyKmPerL)).toStringAsFixed(2)} L • Rp${(selectedRoute.distanceMeters / 1000 / math.max(1, state.settings.targetEfficiencyKmPerL) * state.settings.defaultFuelPriceRp).round()}',
+                      'Total ≈ ${state.totalEstimatedFuelLiters.toStringAsFixed(2)} L • Rp${state.totalEstimatedFuelCostRp.round()}',
                       style: const TextStyle(fontSize: 10, color: AppColors.text),
                     ),
                   )),

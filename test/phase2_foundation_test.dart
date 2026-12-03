@@ -546,7 +546,7 @@ void main() {
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       bool gps = false;
       messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'snapshot') return <String, dynamic>{'gpsAvailable': gps};
+        if (call.method == 'snapshot') return <String, dynamic>{'gpsAvailable': gps, 'total': 80000.0};
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -555,6 +555,9 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: Scaffold(
         body: SizedBox(width: 360, child: MotoOdoGtaWidgetCard(state: state)),
       )));
+      expect(state.totalEstimatedFuelLiters, 2.0);
+      expect(state.totalEstimatedFuelCostRp, 20000.0);
+      expect(find.byTooltip('Tutup hasil sesi'), findsNothing);
       final button = find.byKey(const ValueKey<String>('widget_4x2_auto_tracking_btn'));
       Color? fill() => tester.widget<Material>(button).color;
       expect(fill(), const Color(0xFF402127));

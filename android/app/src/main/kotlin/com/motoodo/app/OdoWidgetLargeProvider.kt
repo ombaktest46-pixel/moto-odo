@@ -39,7 +39,6 @@ open class OdoWidgetLargeProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
-            OdoWidgetUpdater.ACTION_DISMISS_SESSION -> OdoWidgetUpdater.dismissSession(context)
             OdoWidgetUpdater.ACTION_TOGGLE_TRACKING -> {
                 val pendingResult = goAsync()
                 OdoWidgetUpdater.handleToggleTracking(context, pendingResult)

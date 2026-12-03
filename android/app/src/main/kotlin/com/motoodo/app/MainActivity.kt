@@ -110,10 +110,6 @@ class MainActivity : FlutterActivity() {
             try {
                 val prefs = getSharedPreferences("odo", 0)
                 when (call.method) {
-                    "dismissWidgetSession" -> {
-                        OdoWidgetUpdater.dismissSession(this)
-                        result.success(true)
-                    }
                     "ensureLocationEnabled" -> ensureLocationEnabled(result)
                     "preciseLocationGranted" -> {
                         result.success(ContextCompat.checkSelfPermission(this,
@@ -272,7 +268,6 @@ class MainActivity : FlutterActivity() {
                         } else {
                             0.0
                         }
-                        payload["dismissedSession"] = prefs.getString("dismissedSession", null)
                         payload["lastAutoTrackSession"] = OdoWidgetUpdater.lastAutoSession(prefs)?.toString()
                         payload["running"] = isRunning
                         payload["gpsAvailable"] = OdoWidgetUpdater.gpsAvailable(this)

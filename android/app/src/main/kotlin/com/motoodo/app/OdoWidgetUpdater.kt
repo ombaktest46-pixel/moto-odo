@@ -82,15 +82,6 @@ data class WidgetStateSnapshot(
 )
 
 object OdoWidgetUpdater {
-    const val ACTION_DISMISS_SESSION = "com.motoodo.app.DISMISS_SESSION"
-
-    fun dismissSession(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, 0)
-        if (prefs.getBoolean("autoTracking", false)) return
-        prefs.edit().putString("dismissedSession", lastAutoSession(prefs)?.optString("id")).apply()
-        updateAllWidgets(context)
-    }
-
     const val PREFS_NAME = "odo"
     const val ACTION_TOGGLE_TRACKING = "com.motoodo.app.ACTION_WIDGET_TOGGLE_TRACKING"
     const val ACTION_TOGGLE_AUTO_TRACKING = "com.motoodo.app.ACTION_WIDGET_TOGGLE_AUTO_TRACKING"
@@ -509,7 +500,7 @@ object OdoWidgetUpdater {
             )
         }
 
-        val completed = lastAutoSession(prefs)?.takeUnless { it.optString("id") == prefs.getString("dismissedSession", null) }
+        val completed = lastAutoSession(prefs)
         return WidgetAutoTrackSelection(
             isSessionActive = false,
             hasCompletedSession = completed != null,
@@ -865,13 +856,8 @@ object OdoWidgetUpdater {
             allowNetworkTiles = allowNetworkTiles
         )
         views.setImageViewBitmap(R.id.widget_large_map_image, mapBitmap)
-        views.setViewVisibility(R.id.widget_dismiss, if (!snapshot.autoTracking && session.hasCompletedSession) View.VISIBLE else View.GONE)
-        views.setOnClickPendingIntent(R.id.widget_dismiss, buildBroadcastPendingIntent(context, MotoOdoWidgetProvider::class.java, ACTION_DISMISS_SESSION, 7299))
-        val prefs = context.getSharedPreferences(PREFS_NAME, 0)
-        val efficiency = prefs.getFloat("fuelEfficiency", 40f).toDouble().coerceAtLeast(1.0)
-        val liters = session.sessionDistanceMeters / 1000.0 / efficiency
-        val price = prefs.getFloat("fuelPrice", 10000f).toDouble().coerceAtLeast(0.0)
-        views.setTextViewText(R.id.widget_fuel, String.format(Locale("id", "ID"), "≈ %.2f L • Rp%,.0f", liters, liters * price))
+        val liters = snapshot.totalMeters / 1000.0 / 40.0
+        views.setTextViewText(R.id.widget_fuel, String.format(Locale("id", "ID"), "Total ≈ %.2f L\nRp%,.0f", liters, liters * 10000.0))
         views.setTextColor(R.id.widget_large_brand, if (warning) COLOR_DANGER else if (snapshot.autoTracking) COLOR_ACTIVE else COLOR_MUTED)
 
         // Tap Kiri -> Dashboard
@@ -1789,6 +1775,13 @@ object OdoWidgetUpdater {
         action: String,
         requestCode: Int
     ): PendingIntent {
+        val prefs = context.getSharedPreferences(PREFS_NAME, 0)
+        if ((action == ACTION_TOGGLE_AUTO_TRACKING || action == ACTION_TOGGLE_TRACKING) &&
+            !prefs.getBoolean("autoTracking", true)) {
+            return PendingIntent.getActivity(context, requestCode,
+                Intent(context, WidgetTrackingActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
         val intent = Intent(context, providerClass).apply {
             this.action = action
         }

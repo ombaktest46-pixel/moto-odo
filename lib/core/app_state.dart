@@ -691,11 +691,8 @@ class AppState extends ChangeNotifier {
   double get speedKmh => _speedKmh;
   double get headingDeg => _headingDeg;
   double get accuracyMeters => _accuracyMeters;
-  String? dismissedWidgetSession;
-  Future<void> dismissWidgetSession() async {
-    await _invokeNative('dismissWidgetSession');
-    await refreshNativeSnapshot();
-  }
+  double get totalEstimatedFuelLiters => totalKm / 40.0;
+  double get totalEstimatedFuelCostRp => totalEstimatedFuelLiters * 10000.0;
   TripRecord? _lastNativeAutoSession;
   TripRecord? get lastCompletedAutoTrackSession {
     TripRecord? latest = _lastNativeAutoSession;
@@ -1310,7 +1307,6 @@ class AppState extends ChangeNotifier {
       if (histRaw != null) {
         _trips = _parseHistoryJson(histRaw);
       }
-      dismissedWidgetSession = snap['dismissedSession'] as String?;
       final rawLast = snap['lastAutoTrackSession'];
       _lastNativeAutoSession = null;
       if (rawLast is String) {
