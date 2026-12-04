@@ -4,7 +4,10 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,9 +24,33 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test test/phase2_foundation_test.dart --plain-name "Auto Track and navigation arrow on the dashboard widget"
-      - run: flutter build apk --release --split-per-abi
+      - name: Build universal APK
+        run: flutter build apk --release
+      - name: Prepare installable APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk MOTO-ODO.apk
       - uses: actions/upload-artifact@v4
         with:
           name: moto-odo-apk
-          path: build/app/outputs/flutter-apk/*.apk
+          path: MOTO-ODO.apk
           if-no-files-found: error
+      - name: Publish direct APK download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="apk-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          cat > release-notes.md <<EOF
+          Unduh **MOTO-ODO.apk** di Assets, lalu instal langsung di Android.
+
+          Satu APK universal untuk arm64-v8a, armeabi-v7a, dan x86_64.
+          Commit: ${GITHUB_SHA}
+          EOF
+          gh release create "$tag" MOTO-ODO.apk \
+            --target "$GITHUB_SHA" \
+            --title "MOTO ODO - Build ${GITHUB_RUN_NUMBER}" \
+            --notes-file release-notes.md \
+            --latest
+          printf '[Unduh MOTO-ODO.apk](https://github.com/%s/releases/download/%s/MOTO-ODO.apk)\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
